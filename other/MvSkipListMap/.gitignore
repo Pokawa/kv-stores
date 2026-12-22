@@ -1,0 +1,17 @@
+bin
+build
+.gradle/*
+gradle
+tmp/*
+.history
+*~
+[#]*[#]
+.[#]*
+TAGS
+*.pyc
+setJavaHomeLaptop
+.classpath
+.project
+.settings/
+/.gradle/
+/target/

@@ -1,11 +1,22 @@
 cmake_minimum_required(VERSION 3.13)
-project(KVStores)
-set(CMAKE_CXX_STANDARD 20)
+project(ordered_map)
 
-add_subdirectory(include)
+set(CMAKE_CXX_STANDARD 17)
+set(LINKER_LANGUAGE CXX)
+set(ENABLE_TESTING OFF)
 
-option(BUILD_TESTS "Build tests for library" ON)
-if (BUILD_TESTS)
-    enable_testing()
+if(NOT CMAKE_BUILD_TYPE)
+    set(CMAKE_BUILD_TYPE Release)
+endif()
+
+set(CMAKE_CXX_FLAGS "-Wall -Wextra -latomic")
+#-fpermissive
+set(CMAKE_CXX_FLAGS_DEBUG "-g")
+set(CMAKE_CXX_FLAGS_RELEASE "-O3")
+
+add_subdirectory(src)
+add_subdirectory(benchmark)
+
+if (ENABLE_TESTING)
     add_subdirectory(test)
-endif ()
+endif()

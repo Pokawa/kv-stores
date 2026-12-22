@@ -1,0 +1,153 @@
+################### 0
+Running Jiffy concurrent test:
+- mode: 0
+- threads: 16
+- warmup time: 5000 (millis)
+- exec time: 500 (millis)
+
+Settings:
+- getFrac:                0.25
+- getFrac (pure gets):    0.90 (1 - getIterFrac)
+- getIterFrac:            0.10
+- getIterSize:              13
+- descendingGetIterFrac:  0.50
+- putDelFrac:             0.25
+- batchFrac:              0.25
+- batchSize:                10
+- snapFrac:               0.25
+- opsPerSnap:                6
+- getsPerSnapFrac:        0.50
+- relOpsSnapFrac:         0.01
+- iterPerSnapFrac:        0.49
+- ascIterFrac:            0.70
+- descIterFrac:           0.30
+- snapIterSize:             50
+- dedicatedSnapshotTh:    0.50 (if > 0, relative percentage of ops vs snapshots might be off)
+- normalThreads:          0.50
+- keys:                    200
+- opsPerTimestamp:           5
+
+
+Warming up...
+Thread 0 starting
+Thread 1 starting
+Thread 3 starting
+Thread 2 starting
+Thread 4 starting
+Thread 5 starting
+Thread 6 starting
+Thread 7 starting
+Thread 8 starting
+Thread 9 starting
+Thread 10 starting
+Thread 11 starting
+Thread 13 starting
+Thread 14 starting
+Thread 15 starting
+Thread 12 starting
+Thread 12 joining
+Thread 3 joining
+Thread 0 joining
+Thread 2 joining
+Thread 15 joining
+Thread 14 joining
+Thread 6 joining
+Thread 5 joining
+Thread 9 joining
+Thread 10 joining
+Thread 1 joining
+Thread 11 joining
+Thread 4 joining
+Thread 8 joining
+Thread 13 joining
+Thread 7 joining
+Settings:
+- getFrac:                0.25
+- getFrac (pure gets):    0.90 (1 - getIterFrac)
+- getIterFrac:            0.10
+- getIterSize:              13
+- descendingGetIterFrac:  0.50
+- putDelFrac:             0.25
+- batchFrac:              0.25
+- batchSize:                10
+- snapFrac:               0.25
+- opsPerSnap:                6
+- getsPerSnapFrac:        0.50
+- relOpsSnapFrac:         0.01
+- iterPerSnapFrac:        0.49
+- ascIterFrac:            0.70
+- descIterFrac:           0.30
+- snapIterSize:             50
+- dedicatedSnapshotTh:    0.50 (if > 0, relative percentage of ops vs snapshots might be off)
+- normalThreads:          0.50
+- keys:                    200
+- opsPerTimestamp:           5
+
+
+Starting...
+Thread 1 starting
+Thread 0 starting
+Thread 3 starting
+Thread 2 starting
+Thread 4 starting
+Thread 12 starting
+Thread 11 starting
+Thread 10 starting
+Thread 13 starting
+Thread 9 starting
+Thread 8 starting
+Thread 14 starting
+Thread 7 starting
+Thread 6 starting
+Thread 5 starting
+Thread 15 starting
+Thread 14 joining
+Thread 3 joining
+Thread 12 joining
+Thread 11 joining
+Thread 7 joining
+Thread 9 joining
+Thread 0 joining
+Thread 1 joining
+Thread 6 joining
+Thread 4 joining
+Thread 8 joining
+Thread 15 joining
+Thread 13 joining
+Thread 10 joining
+Thread 5 joining
+Thread 2 joining
+    th |   seconds |      b-op/s |     gets/s     puts/s     dels/s |    btch/s  btch-p/s  btch-d/s |   ascd-i/s   desc-i/s   iter-g/s |    snaps/s   snap-g/s snap-rel/s   snap-i/s  snap-di/s  snap-ig/s |   all-get/s   all-put/s   all-del/s
+     0 |      0.61 |    76711.26 |       0.00       0.00       0.00 |      0.00      0.00      0.00 |       0.00       0.00       0.00 |     166.39   67057.10   14301.79     365.42     122.35    9654.16 |    76711.26        0.00        0.00
+     1 |      0.66 |    80356.49 |       0.00       0.00       0.00 |      0.00      0.00      0.00 |       0.00       0.00       0.00 |     175.23   70619.34    5638.97     370.09     148.04    9737.16 |    80356.49        0.00        0.00
+     2 |      0.62 |   119922.21 |       0.00       0.00       0.00 |      0.00      0.00      0.00 |       0.00       0.00       0.00 |     238.25   96011.35   25286.87     470.02     228.53   23910.86 |   119922.21        0.00        0.00
+     3 |      0.61 |    91062.20 |       0.00       0.00       0.00 |      0.00      0.00      0.00 |       0.00       0.00       0.00 |     202.95   81779.05   22610.47     420.62     178.40    9283.14 |    91062.20        0.00        0.00
+     4 |      0.57 |    60576.45 |       0.00       0.00       0.00 |      0.00      0.00      0.00 |       0.00       0.00       0.00 |     121.27   48852.37    6927.94     270.65     105.45   11724.08 |    60576.45        0.00        0.00
+     5 |      0.54 |    55811.57 |       0.00       0.00       0.00 |      0.00      0.00      0.00 |       0.00       0.00       0.00 |     108.21   43598.88    7139.93     225.75     102.61   12212.69 |    55811.57        0.00        0.00
+     6 |      0.57 |     4673.08 |       0.00       0.00       0.00 |      0.00      0.00      0.00 |       0.00       0.00       0.00 |       8.74    3510.49    9115.38      22.73       8.74    1162.59 |     4673.08        0.00        0.00
+     7 |      0.54 |    61624.30 |       0.00       0.00       0.00 |      0.00      0.00      0.00 |       0.00       0.00       0.00 |     121.50   48998.13    9684.11     239.25      82.24   12626.17 |    61624.30        0.00        0.00
+     8 |      0.55 |     2420.18 |     157.80      75.23      86.24 |    150.46    774.31    730.28 |       3.67      12.84     596.33 |       0.00       0.00       0.00       0.00       0.00       0.00 |      754.13      849.54      816.51
+     9 |      0.54 |     2261.51 |     139.96      92.08      93.92 |    169.43    814.00    880.29 |       3.68       5.52     241.25 |       0.00       0.00       0.00       0.00       0.00       0.00 |      381.22      906.08      974.22
+    10 |      0.58 |     2721.17 |     132.53      74.01      86.06 |    168.67    855.42    831.33 |      10.33      10.33     741.82 |       0.00       0.00       0.00       0.00       0.00       0.00 |      874.35      929.43      917.38
+    11 |      0.55 |     3330.31 |     203.27      98.00     110.71 |    214.16   1056.26   1085.30 |      12.70      10.89     776.77 |       0.00       0.00       0.00       0.00       0.00       0.00 |      980.04     1154.27     1196.01
+    12 |      0.55 |     1637.52 |      85.61      67.40      51.00 |    111.11    540.98    570.13 |       5.46       1.82     322.40 |       0.00       0.00       0.00       0.00       0.00       0.00 |      408.01      608.38      621.13
+    13 |      0.57 |     2379.13 |     132.17      74.78      92.17 |    161.74    813.91    803.48 |       6.96       5.22     462.61 |       0.00       0.00       0.00       0.00       0.00       0.00 |      594.78      888.70      895.65
+    14 |      0.53 |     4213.61 |     230.62     156.90     145.56 |    228.73   1100.19   1187.15 |      15.12      20.79    1393.19 |       0.00       0.00       0.00       0.00       0.00       0.00 |     1623.82     1257.09     1332.70
+    15 |      0.55 |     1824.91 |     110.11      63.18      59.57 |    122.74    628.16    599.28 |       1.81       7.22     364.62 |       0.00       0.00       0.00       0.00       0.00       0.00 |      474.73      691.34      658.84
+ TOTAL |      0.57 |   597411.50 |    1149.86     675.56     700.07 |   1282.87   6367.10   6461.61 |      57.76      71.76    4720.19 |    1200.61  483832.84  105151.61    2506.23    1027.35   93504.27 |   583207.19     7042.66     7161.67
+
+Jiffy stats: estimated keys per node: 5.40 (MAX/MIN_MULTIVAL_SIZE: 10/3)
+
+Starting the checker.
+
+Atomic snapshots: true
+Monotonic writes: true
+Unique values: true
+
+Finished.
+################### 1
+################### 2
+################### 3
+################### 4
+################### 5
+################### 6

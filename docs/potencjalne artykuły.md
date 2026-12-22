@@ -1,0 +1,9 @@
+- [HybriDS: Cache-Conscious Concurrent Data Structures for Near-Memory Processing Architectures](https://dl.acm.org/doi/pdf/10.1145/3490148.3538591) : ulepszenie skiplisty i b+ drzewa przez zastosowanie node'ów zoptymalizowanych pod względem near memory processing.
+- [Performance Analysis and Modelling of Concurrent Multi-access Data Structures](https://dl.acm.org/doi/pdf/10.1145/3490148.3538578) : porównanie CAS z FAA dla współbieżnych prostych struktur.
+- [SSB-Tree: Making Persistent Memory B+- Trees Crash-Consistent and Concurrent by Lazy-Box](https://ieeexplore.ieee.org/stamp/stamp.jsp?arnumber=9820732&casa_token=ybGG5oCtE94AAAAA:6VKzKIvjZeK4P7UPiP6pJ_SkdxL8yeNWBVYCJksVEzVGmba9hRhT2EMdtC3s6cVINqffpo81PvyK5w&tag=1) : B+ drzewa w pmem gdzie wszystkie operacje na węzłach drzewa w pmem są atomowe.
+- [Occualizer: Optimistic Concurrent Search Trees From Sequential Code](https://www.usenix.org/system/files/osdi22-shanny.pdf) : jakiś nowy mechanizm automatycznego synchronizowania kodu, może przewyższać pamiec transakcyjną i copy-on-write.
+- [ListDB: Union of Write-Ahead Logs and Persistent SkipLists for Incremental Checkpointing on Persistent Memory](https://www.usenix.org/system/files/osdi22-kim.pdf) : nowy kvstore dla pmemu wykorzystujący LSM
+- [PHAST: Hierarchical Concurrent Log-Free SkipList for Persistent Memory](https://ieeexplore.ieee.org/stamp/stamp.jsp?tp=&arnumber=9772399) : jakaś nowa skiplista dla pmem
+- [The Splay-List: A Distribution-Adaptive Concurrent Skip-List](https://arxiv.org/pdf/2008.01009.pdf) : splay lista czyli skip lista z dynamiczną wysokością indeksu w oparciu o częstotliwość dostępu, w współbieżnym przewyższa skiplistę
+- [PathCAS: An Efficient Middle Ground for Concurrent Search Data Structures](https://dl.acm.org/doi/pdf/10.1145/3503221.3508410) : PathCAS czyli połączenie multiword-cas i STM, jest rozwiazaniem pośrednim między ręcznie zaprojektowanymi strukturami, a automatyczną synchronizacją.
+

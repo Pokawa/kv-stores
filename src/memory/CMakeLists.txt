@@ -1,0 +1,5 @@
+file(GLOB_RECURSE HEADERS *.h)
+add_library(Memory INTERFACE)
+target_include_directories(Memory INTERFACE .)
+target_sources(Memory INTERFACE ${HEADERS})
+target_link_libraries(Memory INTERFACE)

@@ -1,0 +1,17 @@
+TY  - JOUR
+AU  - Nurmi, Otto
+AU  - Soisalon-Soininen, Eljas
+PY  - 1996
+DA  - 1996/09/01
+TI  - Chromatic binary search trees
+JO  - Acta Informatica
+SP  - 547
+EP  - 557
+VL  - 33
+IS  - 6
+AB  - We propose a new rebalancing method for binary search trees that allows rebalancing and updating to be uncoupled. In this way we obtain fast updates and, whenever the search tree is accessed by multiple users, a high degree of concurrency. The trees we use are obtained by relaxing the balance conditions of red-black trees. The relaxed red-black trees, called chromatic trees, contain information of possible imbalance such that the rebalancing can be done gradually as a shadow process, or it can be performed separately when no urgent operations are present.
+SN  - 1432-0525
+UR  - https://doi.org/10.1007/s002360050057
+DO  - 10.1007/s002360050057
+ID  - Nurmi1996
+ER  - 

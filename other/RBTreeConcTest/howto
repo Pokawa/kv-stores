@@ -1,0 +1,6 @@
+junit has to be added as the dependency by hand
+try run junit tests, and then edit the configuration
+* Arguments tab: -Dlogback.configurationFile=build/resources/test/logback.xml
+* Dependencies tab: add bin/test and bin/main dirs (had to do this only for the first junit configuration)
+
+gradle test --tests MvSkipListMapTest

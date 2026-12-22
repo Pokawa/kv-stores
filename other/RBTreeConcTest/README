@@ -1,0 +1,22 @@
+This repository contains source code of Jiffy, our linearizable, lock-free, 
+multiversioned skip list featured in https://arxiv.org/abs/xxxx.xxxxx.
+
+This code has not yet been cleaned up so it includes a lot of (disabled) debug
+and actually carries a different name. The core class for Jiffy is
+src/main/java/org/tkobciam/mvskiplistmap/heavy/HeavyMvSkipListMap.java
+After refactor, we will publish the code on our github account (link
+will be in the updated Arxiv paper).
+
+gradle run compiles the code and runs a single round of our preliminary tests.
+For tests used in the paper, see ../JavaRQBench.
+
+MIT license, 2021 Poznan University of Technology
+
+
+gradle runConctest -Pmyargs=abc cdf
+gradle runNumactlConctest -Pmyargs="-w 1000 -e 5220"
+
+TODO
+- poprawic skrypty
+- wyczyscic build.gradle
+- uporzadkowac conctest

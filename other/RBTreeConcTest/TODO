@@ -1,0 +1,308 @@
+# statystyki
+- batche
+# iteratory zwykle
+# descending iterator w submapie
+# testy jednostkowe
+======
+
+Aktualne błędy:
+
+WRONG_iter key: 7, version: 4916241192
+- old: [NULL]
+- old: [(org.tkobciam.mvskiplistmap.heavy.HeavyRevision@54fb9f84) Rev, ver: 4916214997, desc: 4916214997, leftKey: null, val: [[1, 8, 9] [19_143095, 19_143096, 22_95435]] (from get)]
+- new: 21_95075
+- new: (org.tkobciam.mvskiplistmap.heavy.HeavyRevision@76a15795) Rev bulk 1 , ver: 4916241192, desc: null, leftKey: null, val: [[[1, 7] [19_143095, 21_95075]], [[8, 9] [19_143096, 22_95435]]], #bulkrevs: [(org.tkobciam.mvskiplistmap.heavy.HeavySplitRevision@7fc3d314) SRev l, ver: 4916240892, desc: null, leftKey: null, val: [[1, 7] [19_143095, 21_95075]], par: null, (org.tkobciam.mvskiplistmap.heavy.HeavySplitRevision@6f374ba) SRev r, ver: 4916240892, desc: null, leftKey: null, val: [[8, 9] [19_143096, 22_95435]], par: null]#
+HeavySkipListMap(3, 2)
+
+
+WRONG_iter key: 5, version: 3378671925
+- old: [NULL]
+- old: [(org.tkobciam.mvskiplistmap.heavy.HeavyRevision@5744640d) Rev, ver: 3378655413, desc: 3378655413, leftKey: null, val: [[3, 7, 9] [21_45944, 12_87869, 12_87870]] (from get)]
+- new: 15_46934
+- new: (org.tkobciam.mvskiplistmap.heavy.HeavyRevision@57810964) Rev bulk 1 , ver: 3378671925, desc: null, leftKey: null, val: [[[3, 5] [21_45944, 15_46934]], [[7, 9] [12_87869, 12_87870]]], #bulkrevs: [(org.tkobciam.mvskiplistmap.heavy.HeavySplitRevision@4a0a3b6b) SRev l, ver: 3378671806, desc: null, leftKey: null, val: [[3, 5] [21_45944, 15_46934]], par: null, (org.tkobciam.mvskiplistmap.heavy.HeavySplitRevision@71c774ab) SRev r, ver: 3378671806, desc: null, leftKey: null, val: [[7, 9] [12_87869, 12_87870]], par: null]#
+HeavySkipListMap(3, 2)
+
+WRONG_iter key: 6, version: 1340007729
+- old: [NULL]
+- old: [(org.tkobciam.mvskiplistmap.heavy.HeavyRevision@7739bcc7) Rev, ver: 1339965638, desc: 1339965638, leftKey: 5, val: [[5, 8, 9] [17_12461, 15_17661, 17_12460]] (from get)]
+- new: 15_17663
+- new: (org.tkobciam.mvskiplistmap.heavy.HeavyRevision@171b4bbc) Rev bulk 1 , ver: 1340007729, desc: null, leftKey: null, val: [[[1, 3] [21_12003, 17_12459]], [[5, 6] [17_12461, 15_17663]], [[8, 9] [15_17661, 17_12460]]], #bulkrevs: [(org.tkobciam.mvskiplistmap.heavy.HeavyRevision@2340c422) Rev, ver: 1339965638, desc: 1339965638, leftKey: null, val: [[1, 3] [21_12003, 17_12459]], (org.tkobciam.mvskiplistmap.heavy.HeavySplitRevision@4b18d1d8) SRev l, ver: 1340007491, desc: null, leftKey: null, val: [[5, 6] [17_12461, 15_17663]], par: null, (org.tkobciam.mvskiplistmap.heavy.HeavySplitRevision@3babbcb8) SRev r, ver: 1340007491, desc: null, leftKey: null, val: [[8, 9] [15_17661, 17_12460]], par: null]#
+HeavySkipListMap(3, 2)
+
+WRONG_iter key: 1, version: 791469156
+- old: [NULL]
+- old: [(org.tkobciam.mvskiplistmap.heavy.HeavySplitRevision@11f962af) SRev l, ver: 791408140, desc: 791408140, leftKey: null, val: [[0, 2, 3] [20_3684, 16_3273, 22_3255]], par: (org.tkobciam.mvskiplistmap.heavy.HeavySplitRevision@2ee23aea) SRev l, ver: 791468526, desc: null, leftKey: null, val: [[0, 1] [20_3684, 13_3779]], par: null (from get)]
+- new: 13_3779
+- new: (org.tkobciam.mvskiplistmap.heavy.HeavyRevision@70fbd1af) Rev bulk 1 , ver: 791469156, desc: null, leftKey: null, val: [[[0, 1] [20_3684, 13_3779]], [[2, 3] [16_3273, 22_3255]]], #bulkrevs: [
+  * (org.tkobciam.mvskiplistmap.heavy.HeavySplitRevision@2ee23aea) SRev l, ver: 791468526, desc: null, leftKey: null, val: [[0, 1] [20_3684, 13_3779]], par: null, 
+  * (org.tkobciam.mvskiplistmap.heavy.HeavySplitRevision@685e05aa) SRev r, ver: 791468526, desc: null, leftKey: null, val: [[2, 3] [16_3273, 22_3255]], par: (org.tkobciam.mvskiplistmap.heavy.HeavyMergeRevision@2062b11a) MRev ver: 791485805, desc: 791485805, leftKey: null, rtGC: true, val: [[0, 3] [14_3322, 22_3255]]]#
+HeavySkipListMap(3, 2)
+
+
+WRONG_iter key: 2, version: 1110101226
+- old: [NULL]
+- old: [(org.tkobciam.mvskiplistmap.heavy.HeavyRevision@7c9a284a) Rev, ver: 1110085867, desc: null, leftKey: null, val: [[5, 6, 8, 9] [23_8883, 18_7874, 17_8944, 18_7875]] (from get)]
+- new: 17_8946
+- new: (org.tkobciam.mvskiplistmap.heavy.HeavyRevision@27f7d576) Rev bulk 1 , ver: 1110101226, desc: null, leftKey: null, val: [[[2, 5] [17_8946, 23_8883]], [[6, 8, 9] [18_7874, 17_8944, 18_7875]]], #bulkrevs: [
+  * (org.tkobciam.mvskiplistmap.heavy.HeavySplitRevision@5f7a1cd1) SRev l, ver: 1110101014, desc: null, leftKey: null, val: [[2, 5] [17_8946, 23_8883]], par: (org.tkobciam.mvskiplistmap.heavy.HeavyRevision@75729939) Rev, ver: 1110105158, desc: null, leftKey: null, val: [[2, 3, 5] [17_8946, 12_9757, 23_8883]], 
+  * (org.tkobciam.mvskiplistmap.heavy.HeavySplitRevision@1114f99) SRev r, ver: 1110101014, desc: null, leftKey: null, val: [[6, 8, 9] [18_7874, 17_8944, 18_7875]], par: (org.tkobciam.mvskiplistmap.heavy.HeavyMergeRevision@575081b6) MRev ver: 1110111470, desc: 1110111470, leftKey: null, rtGC: true, val: [[0, 2, 3, 5, 7, 9] [23_8885, 17_8946, 12_9757, 23_8883, 23_8886, 18_7875]]]#
+
+
+WRONG_iter key: 4, version: 916200531
+- old: [NULL]
+- old: [(org.tkobciam.mvskiplistmap.heavy.HeavySplitRevision@7fff1947) SRev r, ver: 916166342, desc: 916166342, leftKey: 3, val: [[3, 7, 8] [14_8177, 20_10683, 20_10684]], par: (org.tkobciam.mvskiplistmap.heavy.HeavySplitRevision@35741df4) SRev l, ver: 916197081, desc: null, leftKey: null, val: [[3, 4] [14_8177, 19_10639]], par: null (from get)]
+- new: 19_10639
+- new: (org.tkobciam.mvskiplistmap.heavy.HeavyRevision@61a6f5c5) Rev bulk 1 , ver: 916200531, desc: null, leftKey: null, val: [[[0, 2] [12_9512, 12_9511]], [[3, 4] [14_8177, 19_10639]], [[7, 8] [20_10683, 20_10684]]]
+
+
+WRONG_iter key: 2, version: 3459412938
+- old: [NULL]
+- old: [(org.tkobciam.mvskiplistmap.heavy.HeavyMergeRevision@23a3ed8) MRev ver: 3459393226, desc: 3459393226, leftKey: null, rtGC: true, val: [[1, 6, 9] [22_89762, 20_114598, 20_114599]] (from get)]
+- new: 14_91165
+- new: (org.tkobciam.mvskiplistmap.heavy.HeavyRevision@cf10114) Rev bulk 1 , ver: 3459412938, desc: null, leftKey: null, val: [[[1, 2] [22_89762, 14_91165]], [[6, 9] [20_114598, 20_114599]]]
+HeavySkipListMap(3, 2)
+
+
+
+Map: version: 4728538459, refMapSize: 6
+- 1=4_456115
+- 4=4_456116
+- 5=6_405968
+- 6=4_456117
+- 7=5_438756
+- 8=6_405967
+WRONG refEntry (eIndex: 2): (iteration: 0) key: 1 version: 4728538459
+- ref: 4=4_456116
+- new: 2=5_438757
+
+Map: version: 4728538459, refMapSize: 6
+- 1=4_456115
+- 4=4_456116
+- 5=6_405968
+- 6=4_456117
+- 7=5_438756
+- 8=6_405967
+WRONG refEntry (eIndex: 0): (iteration: 0) key: 2 version: 4728538459
+- ref: 1=4_456115
+- new: 2=5_438757
+
+Map: version: 4728538459, refMapSize: 6
+- 1=4_456115
+- 4=4_456116
+- 5=6_405968
+- 6=4_456117
+- 7=5_438756
+- 8=6_405967
+WRONG refEntry (eIndex: 1): (iteration: 0) key: 2 version: 4728538459
+- ref: 4=4_456116
+- new: 2=5_438757
+
+Map: version: 4728538459, refMapSize: 6
+- 1=4_456115
+- 4=4_456116
+- 5=6_405968
+- 6=4_456117
+- 7=5_438756
+- 8=6_405967
+WRONG refEntry (eIndex: 0): (iteration: 0) key: 3 version: 4728538459
+- ref: 1=4_456115
+- new: 2=5_438757
+
+Map: version: 4728538459, refMapSize: 6
+- 1=4_456115
+- 4=4_456116
+- 5=6_405968
+- 6=4_456117
+- 7=5_438756
+- 8=6_405967
+WRONG refEntry (eIndex: 3): (iteration: 0) key: 3 version: 4728538459
+- ref: 1=4_456115
+- new: 2=5_438757
+
+Map: version: 4728538459, refMapSize: 6
+- 1=4_456115
+- 4=4_456116
+- 5=6_405968
+- 6=4_456117
+- 7=5_438756
+- 8=6_405967
+WRONG refEntry (eIndex: 3): (iteration: 0) key: 4 version: 4728538459
+- ref: 1=4_456115
+- new: 2=5_438757
+
+WRONG iter key: 0, refMap: {1=4_456115, 4=4_456116, 5=6_405968, 6=4_456117, 7=5_438756, 8=6_405967}
+ceilingEntry(key)1=4_456115
+entry/refEntry: 2=5_438757 4=4_456116
+null: null
+WRONG iter key: 0, refMap: {1=4_456115, 4=4_456116, 5=6_405968, 6=4_456117, 7=5_438756, 8=6_405967}
+ceilingEntry(key)1=4_456115
+entry/refEntry: 4=4_456116 5=6_405968
+null: null
+WRONG iter key: 0, refMap: {1=4_456115, 4=4_456116, 5=6_405968, 6=4_456117, 7=5_438756, 8=6_405967}
+ceilingEntry(key)1=4_456115
+entry/refEntry: 5=6_405968 6=4_456117
+null: null
+WRONG iter key: 0, refMap: {1=4_456115, 4=4_456116, 5=6_405968, 6=4_456117, 7=5_438756, 8=6_405967}
+ceilingEntry(key)1=4_456115
+entry/refEntry: 6=4_456117 7=5_438756
+null: null
+WRONG iter key: 0, refMap: {1=4_456115, 4=4_456116, 5=6_405968, 6=4_456117, 7=5_438756, 8=6_405967}
+ceilingEntry(key)1=4_456115
+entry/refEntry: 7=5_438756 8=6_405967
+null: null
+    th |   seconds |      b-op/s |     gets/s     puts/s     dels/s |    btch/s  btch-p/s  btch-d/s |   ascd-i/s   desc-i/s   iter-g/s |    snaps/s   snap-g/s snap-rel/s   snap-i/s  snap-di/s  snap-ig/s |   all-get/s   all-put/s   all-del/s
+     0 |      5.01 |   254814.11 |       0.00       0.00       0.00 |      0.00      0.00      0.00 |       0.00       0.00       0.00 |   26650.36   79974.24 1050491.63   44719.25   19165.34  174839.86 |   254814.11        0.00        0.00
+     1 |      5.01 |   237696.56 |       0.00       0.00       0.00 |      0.00      0.00      0.00 |       0.00       0.00       0.00 |   24839.19   74510.59  976980.44   41670.39   17935.88  163185.97 |   237696.56        0.00        0.00
+     2 |      5.01 |   254599.36 |       0.00       0.00       0.00 |      0.00      0.00      0.00 |       0.00       0.00       0.00 |   26669.46   80146.40 1051782.13   44660.48   19146.00  174452.97 |   254599.36        0.00        0.00
+     3 |      5.00 |   252355.31 |       0.00       0.00       0.00 |      0.00      0.00      0.00 |       0.00       0.00       0.00 |   26402.88   79233.21 1035920.00   44412.07   18951.84  173122.09 |   252355.31        0.00        0.00
+     4 |      5.00 |   177787.94 |   25498.10   12725.37   12675.59 |  25377.78  63544.68  63344.20 |       0.00       0.00       0.00 |       0.00       0.00       0.00       0.00       0.00       0.00 |    25498.10    76270.04    76019.79
+     5 |      5.00 |   172153.58 |   24608.28   12322.14   12283.74 |  24587.88  61316.94  61622.48 |       0.00       0.00       0.00 |       0.00       0.00       0.00       0.00       0.00       0.00 |    24608.28    73639.07    73906.22
+     6 |      5.00 |   158766.66 |   22526.70   11292.94   11214.76 |  22746.45  56983.80  56748.45 |       0.00       0.00       0.00 |       0.00       0.00       0.00       0.00       0.00       0.00 |    22526.70    68276.74    67963.21
+     7 |      5.00 |   153518.70 |   22046.01   10905.58   10984.20 |  21916.58  54704.94  54877.98 |       0.00       0.00       0.00 |       0.00       0.00       0.00       0.00       0.00       0.00 |    22046.01    65610.52    65862.17
+ TOTAL |      5.00 |  1661880.75 |   94630.80   47221.96   47134.23 |  94580.43 236429.80 236472.36 |       0.00       0.00       0.00 |  104616.95  314029.72 4117343.75  175554.53   75238.66  685961.88 |  1094622.38   283651.75   283606.59
+
+Heavy map stats: nonEmptyNodes: 3, emptyNodes: 0, terminatedNodes: 0, mergeTerminatedNodes: 0, markerNodes: 0, keys: 6, keys/nonEmptyNodes: 2.00        (MAX/MIN_MULTIVAL_SIZE: 3/2)
+
+Starting the checker.
+
+1-146081 Snp [Get 0 null, Get 1 4_456115, Get 2 null, Get 3 null, Get 4 4_456116, Get 5 6_405968, Get 6 4_456117, Get 7 5_438756, Get 8 6_405967, Get 9 null, Get 1 4_456115, Get 1 4_456115, Get 1 4_456115, Get 8 6_405967, Get 1 4_456115, Get 1 4_456115, Get 2 5_438757, Get 1 4_456115, Get 8 6_405967, Get 2 5_438757, Get 2 5_438757, Get 4 4_456116, Get 1 4_456115, Get 1 4_456115, Get 8 6_405967, Get 2 5_438757, Get 4 4_456116, Get 4 4_456116, Get 2 5_438757, Get 1 4_456115, Get 8 6_405967, Get 4 4_456116, Get 4 4_456116, Get 5 6_405968, Get 2 5_438757, Get 1 4_456115, Get 8 6_405967, Get 5 6_405968, Get 5 6_405968, Get 6 4_456117, Get 4 4_456116, Get 1 4_456115, Get 8 6_405967, Get 6 4_456117, Get 6 4_456117, Get 7 5_438756, Get 5 6_405968, Get 1 4_456115, Get 8 6_405967, Get 7 5_438756, Get 7 5_438756, Get 8 6_405967, Get 6 4_456117, Get 1 4_456115, Get 8 6_405967, Get 8 6_405967, Get 8 6_405967, Get 7 5_438756, Get 1 4_456115, Get 8 6_405967, Get 8 6_405967, Get 8 6_405967, Get 1 4_456115, Get 8 6_405967, Get 1 4_456115, Get 2 5_438757, Get 4 4_456116, Get 5 6_405968, Get 6 4_456117, Get 7 5_438756, Get 8 6_405967, Get 7 5_438756, Get 8 6_405967, Get 0 null, Get 1 4_456115, Get 2 5_438757, Get 3 null, Get 4 4_456116, Get 5 6_405968, Get 6 4_456117, Get 7 5_438756, Get 8 6_405967, Get 9 null, Get 1 4_456115, Get 1 4_456115, Get 1 4_456115, Get 8 6_405967, Get 1 4_456115, Get 1 4_456115, Get 2 5_438757, Get 1 4_456115, Get 8 6_405967, Get 2 5_438757, Get 2 5_438757, Get 4 4_456116, Get 1 4_456115, Get 1 4_456115, Get 8 6_405967, Get 2 5_438757, Get 4 4_456116, Get 4 4_456116, Get 2 5_438757, Get 1 4_456115, Get 8 6_405967, Get 4 4_456116, Get 4 4_456116, Get 5 6_405968, Get 2 5_438757, Get 1 4_456115, Get 8 6_405967, Get 5 6_405968, Get 5 6_405968, Get 6 4_456117, Get 4 4_456116, Get 1 4_456115, Get 8 6_405967, Get 6 4_456117, Get 6 4_456117, Get 7 5_438756, Get 5 6_405968, Get 1 4_456115, Get 8 6_405967, Get 7 5_438756, Get 7 5_438756, Get 8 6_405967, Get 6 4_456117, Get 1 4_456115, Get 8 6_405967, Get 8 6_405967, Get 8 6_405967, Get 7 5_438756, Get 1 4_456115, Get 8 6_405967, Get 8 6_405967, Get 8 6_405967, Get 1 4_456115, Get 8 6_405967, Get 7 5_438756, Get 8 6_405967, Get 1 4_456115]
+problematic key: 2 - [NULL], 5_438757
+Atomic snapshots: false
+
+
+
+
+
+
+----
+
+TODO 
+* helpSingle(): 21/10/2020 if we were unsuccessful in CASsing in a 
+  mergeRevision, shouldn't we try to find it and help it? 
+* helpSplit(): no help in setting original node for right revision - but its 
+  debug anyway
+* unique values 2  
+  
+- nie primary run - jak nie ma merge revision na wierzchu, to nie trzeba
+  szukac (na pewno wszystko jest pokonczone)
+  + help if necessary
+  
+- batch: co jak sie nie uda wgrac merge revisoin to jaka pewnosc ze ktos
+  inny nie wgral za mnie? by trzeba przeszukac najpierw od head do starego
+  head
+  
+- doPutBatchPrimary czasem zwraca merge terminator
+- jak rozroznic czy doPutBatchPrimary zrobilo helpMergeTerminator i pozniej
+  helpMerge
+- trzbea dodac w helpBatch i helpBatchPrimaryRun
+
+
+Komentarze własne:
+- doRemoveSingle 
+  * chce wstawic merge terminator
+    - jak sie nie uda, nikt nie wie, wiec ponawiam
+    - jak sie uda robie, wołam helpMergeTerminator i staram sie wcassowac merge 
+      revision
+  * przy wcassowywaniu merge revision
+    - jak sie uda, robie helpMerge
+    - jak sie nie uda, szukam tego samego miejsca i próbuje wstawic merge 
+      revision, ale najpierw pomagam twajacym operacjom; wiec jesli ktos 
+      wstawil merge revision za mnie to pomoge 'sobie', a pozniej wyskocze, 
+      bo okaze sie ze b.isTermiated.
+
+- (zwykly remove) przy findMergeRevision, jak robie helpa na swoim, pozniej
+  na nowo wyszukuję revision
+      
+- po doPutBatch - jak zwraca
+  * regular, split left, merge revision - normalne
+  * merge terminator - zrob helpMergeTerminator - tylko jak my wcassowalismy
+      
+      
+- findMergeRevisionWithDescriptor - powinno byc odcięcie
+- GC - wyłączone
+- snapshoty - wyłączone
+- iteratory - wyłączone
+- statystyki - skontrolować
+- batch revisions - indices - help - zoptymalizować
+- konstruktor MultiVal z indeksami - zoptymalizować
+
+======
+
+Test GC jest bledny, bo zaklada, ze klucze sa umieszczane indywidualnie.
+Teraz tak nie jest, bo mamy grube revisions.
+
+
+
+
+
+
+
+=========
+
+
+
+Uwaga, WLACZYC BATCHE w tescie!
+
+Scenariusz:
+- wstawiamy x
+- robimy snapshot z wersją t (wiec x musi zostac)
+- wstawiamy y, ktore trafia do tego samego wezla co x
+- zamykamy snapshot
+
+Kiedys:
+- robiac sztuczny snapshot z wersja t musielismy trafic na x, bo to byla jedyna
+  kopia x
+- teraz ona moze byc GCed bo kopia x jest w nowszym (jedynym potrzebnym 
+  w tej chwili) grubym wezle, razem z y
+  
+
+
+
+=======
+
+- przepisywanie do lewego revision jak jest split
+- cyba jak sie dzieje split, to tez trzeba tak sprytnie jak merge
+
+
+
+
+
+=======
+
+
+- getBatchRevision
+- jak wgrywam merge revision i ono jest dla batcha, to pytanie czy nie musze
+  uwzglednic jeszcze rzeczy z batcha w nowym mergerevision
+- jak doBatchPut to musze uwazac czy juz nie ma takiego revision
+- GC
+
+- findMergeRevision(0)
+  mergeRevision.setReadyToGC();
+  
+   w dwóch miejscach - przy pierwszym pucie i przy kolejnych i w znajdowadniu
+
+======
+
+helpPut przed wykonaniem batcha moze byc problematyczny:
+- batch modyfikuje wezel a
+- batch chce zmodyfikowac wezel b (ktory jest zaraz po a)
+- na b jest merge terminator, ktory wymaga dokonczenia
+
+alternatywnie
+- batch modyfikuje wezel a
+- batch chce zmodyfikowac wezel b, okazuje sie, ze musi wstawic terminator
+- batch musi wgrac merge revision na a
+
+batch przychodzi i musi zrobic helpPut(mergeTerminator) (swoim albo cudzym)
+- robi helpMergeTerminator(terminator)
+- koniec koncow wyszukuje predecessora, ma head
+- normalnie robi tam helpPut
+- ale jesli head jest z batcha, nie musi pomagac, wgrywa nowa wersje 
+  uwzgledniajaca zmiany
+- robi helpmerge, ale batch jakby przejmuje merge revision - dodaje 
+  ref na descriptor
+- watek ktory oryginalnie wstawił MT musi czekac, az batch sie skonczy i wesja
+  zostanie wgrana
+  
+  
+  

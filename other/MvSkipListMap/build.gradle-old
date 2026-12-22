@@ -1,0 +1,181 @@
+plugins {
+ id 'java'
+ id 'base'
+ id 'eclipse'
+ id 'application'
+ id 'maven-publish'
+}
+
+description = 'Jiffy'
+group = 'org.tkobciam'
+version = '1.0'
+
+allprojects {
+  tasks.withType(JavaExec) {
+    doLast {
+     // println commandLine
+     // println "Classpath = ${sourceSets.main.compileClasspath.asPath}";
+     // println commandLine
+   }
+  }
+  sourceCompatibility = 1.11
+  targetCompatibility = 1.11
+}
+
+eclipse {
+    jdt {
+        sourceCompatibility = 1.11
+        targetCompatibility = 1.11
+    }
+//     classpath {
+        // defaultOutputDir = file('build/classes')
+//         classpath {
+// 		file {
+//         	whenMerged { 
+//     	    	// use default Output for all source-folders. see also defaultOutputDir per project
+// 	        	entries.each { source ->
+// 					if (source.kind == 'src' && !source.path.startsWith('/')) { // only Source-folders in the project starting with '/' are project-references
+// 						source.output = null
+//         			}
+// 				}
+//     	    }
+// 	    }
+// 	}
+	// defaultOutputDir = file('bin')
+//     }
+    classpath {
+        defaultOutputDir = file('bin')
+    }
+}
+
+import org.gradle.plugins.ide.eclipse.model.SourceFolder 
+eclipse.classpath.file {
+    beforeMerged { classpath -> 
+        classpath.entries.clear()
+    }
+    whenMerged {  cp -> 
+        cp.entries.findAll { it instanceof SourceFolder && it.path.startsWith("src/main/") }*.output = "bin/main" 
+        cp.entries.findAll { it instanceof SourceFolder && it.path.startsWith("src/test/") }*.output = "bin/test" 
+        cp.entries.removeAll { it.kind == "output" }
+    }
+}
+ 
+// plugins {
+//     id 'java'
+//     id 'maven-publish'
+// }
+
+repositories {
+    mavenLocal()
+    maven {
+        url = 'https://repo.maven.apache.org/maven2'
+    }
+}
+
+dependencies {
+    compile group: 'org.slf4j', name: 'slf4j-api', version: '1.7.+'
+    compile group: 'ch.qos.logback', name: 'logback-classic', version: '1.+'
+
+    compile group: 'org.jgrapht', name: 'jgrapht-core', version: '1.3.+'
+    compile group: 'org.jgrapht', name: 'jgrapht-ext', version: '1.3.1'
+
+    testCompile 'junit:junit:4.12'
+    testCompile 'org.slf4j:slf4j-api:1.7.+'
+    testCompile 'ch.qos.logback:logback-classic:1.+'
+}
+
+publishing {
+    publications {
+        maven(MavenPublication) {
+            from(components.java)
+        }
+    }
+}
+
+test {
+    testLogging.showStandardStreams = true
+}
+
+// tasks.test {
+//     useJUnitPlatform()
+// }
+
+
+tasks.withType(JavaCompile) {
+    options.encoding = 'UTF-8'
+}
+
+mainClassName = "org.tkobciam.Main"
+
+run {
+    //systemProperty 'logback.configurationFile', 'logback.xml'
+    standardInput = System.in
+//     enableAssertions = true
+    
+    if(project.hasProperty('myargs')){
+        //String[] myargsArray = myargs.split(',')
+        String[] myargsArray = myargs.split(' ')
+        for (int i = 0; i < myargsArray.length; i++) 
+            myargsArray[i] = myargsArray[i].trim();
+        args(myargsArray)
+    }
+    
+    // jvmArgs '-agentpath:/linuxadd/programs/yourkit/YourKit-JavaProfiler-2019.8/bin/linux-x86-64/libyjpagent.so=disablestacktelemetry,exceptions=disable,delay=10000'
+}
+
+task assertRun(type: JavaExec) {
+    group = 'Run'
+    standardInput = System.in
+    enableAssertions = true
+    
+    if(project.hasProperty('myargs')){
+        //String[] myargsArray = myargs.split(',')
+        String[] myargsArray = myargs.split(' ')
+        for (int i = 0; i < myargsArray.length; i++) 
+            myargsArray[i] = myargsArray[i].trim();
+        args(myargsArray)
+    }
+    
+    jvmArgs '-agentpath:/linuxadd/programs/yourkit/YourKit-JavaProfiler-2019.8/bin/linux-x86-64/libyjpagent.so=disablestacktelemetry,exceptions=disable,delay=10000'
+  
+    classpath sourceSets.main.runtimeClasspath
+    main = "org.tkobciam.Main"
+}
+
+task profile(type: JavaExec) {
+    group = 'Run'
+    standardInput = System.in
+    
+    if(project.hasProperty('myargs')){
+        //String[] myargsArray = myargs.split(',')
+        String[] myargsArray = myargs.split(' ')
+        for (int i = 0; i < myargsArray.length; i++) 
+            myargsArray[i] = myargsArray[i].trim();
+        args(myargsArray)
+    }
+    
+    jvmArgs '-agentpath:/linuxadd/programs/yourkit/YourKit-JavaProfiler-2019.8/bin/linux-x86-64/libyjpagent.so=disablestacktelemetry,exceptions=disable,delay=10000'
+  
+    classpath sourceSets.main.runtimeClasspath
+    main = "org.tkobciam.Main"
+}
+
+task runNumactl(type: Exec) {
+    dependsOn compileJava
+    group = "Execution"
+    description = "Run the main class with numactl"
+    commandLine "numactl", "-C", "-0-3", "java", "-classpath", sourceSets.main.runtimeClasspath.getAsPath(), mainClassName
+    // commandLine "echo", "abc"
+}
+
+// tasks.register("profile") { 
+//     doLast { 
+//         run 
+//         jvmArgs '-agentpath:/linuxadd/programs/yourkit/YourKit-JavaProfiler-2019.8/bin/linux-x86-64/libyjpagent.so=disablestacktelemetry,exceptions=disable,delay=10000'
+//         println 'Hello, World!'
+//     }
+// }
+
+
+
+

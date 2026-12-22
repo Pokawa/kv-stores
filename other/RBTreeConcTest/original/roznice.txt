@@ -1,0 +1,50 @@
+OpenJDK7 vs DougLee:
+- 7: generyki
+- 7: poprawki w komentarzach
+- 7: Unsafe, a nie synchronized cas
+- 7: isMarker - bład w komentarzu: @param n a possibly null reference to a node
+- 7: doGet() z findNode, (krótki), u Lee długi
+- 7: bugfix w randomLevel()
+- 7: zmiany w interfejsie, keySet zwraca NavigableSet a nie Set, 
+  ConcurrentNavigableMap zamiast SortedMap
+
+OpenJDK7 vs OpenJDK9:
+- 9: komentarze: tt na @code
+- 9: losowanie levelu przeniesione do doPut (nie w osobnej metodzie)
+- 9: usunięty seedGenerator
+- 9: niektóre pola mają usunięte private
+- 9: jeszcze więcej generyków (pole KeySet<..>)
+- 9: Osobna klasa SubMap
+- 9: VarHandle zamiast Unsafe
+- 9: createSnapshot() - zinlineowane getValidValue()
+- 9: unlink() - zinlineowane odwołanie do node'a
+- 9: dodanie cpr i w ogóle cała sekcja Comparison utilities
+- 9: findPredecessor z komparatorem (cmp), końcowka też się lekko różni
+- 9: findNode() - null check, comparator, outer label, zinlineowany drugi for,
+     break outer zamiast return null, odwrócony warunek w jednym if
+- 9: doGet(), doRemove(), findNear() - podobne zmiany jak w findNode(), 
+- 9: doPut() - podobne zmiany jak w findNode(), type check, 
+     tworzenie indeksów
+- 9: zbity kod (przypisanie do zmiennej wewnątrz warunku if), kolejność metod
+- 9: troche inny clone
+- 9: dodatkowo getOrDefault()
+- 9: inny clear(), 
+- 9: dodatkowo computeIfAbsent(), etc.
+- 9: konstruktor Iter - trochę inna pętla
+- 9: bez keyIterator i innych, teraz keySet().iterator() - inny interfejs
+- 9: Spliterator
+- 9: inBounds() etc ma cmp = m.comparator, brak odwołań do m.LT
+- 9: default Map method overrides
+  
+OpenJDK7 vs OpenJDK11
+- Unsafe -> VarHandle
+- budowa indeksów
+- w 11: metoda cpr w SubMap
+- w 11: zbite metody (przypisanie wewnatrz warunku ifa)
+
+OpenJDK11 vs HeavyMvSkipListMap
+- takie same:
+  * budowa indeksów
+  * newSubMap
+
+

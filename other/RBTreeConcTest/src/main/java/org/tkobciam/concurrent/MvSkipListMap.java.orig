@@ -1,0 +1,3757 @@
+/*
+ * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
+ *
+ * This code is free software; you can redistribute it and/or modify it
+ * under the terms of the GNU General Public License version 2 only, as
+ * published by the Free Software Foundation.  Oracle designates this
+ * particular file as subject to the "Classpath" exception as provided
+ * by Oracle in the LICENSE file that accompanied this code.
+ *
+ * This code is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+ * FITNESS FOR A PARTICULAR PURPOSE.  See the GNU General Public License
+ * version 2 for more details (a copy is included in the LICENSE file that
+ * accompanied this code).
+ *
+ * You should have received a copy of the GNU General Public License version
+ * 2 along with this work; if not, write to the Free Software Foundation,
+ * Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301 USA.
+ *
+ * Please contact Oracle, 500 Oracle Parkway, Redwood Shores, CA 94065 USA
+ * or visit www.oracle.com if you need additional information or have any
+ * questions.
+ */
+
+/*
+ * This file is available under and governed by the GNU General Public
+ * License version 2 only, as published by the Free Software Foundation.
+ * However, the following notice accompanied the original version of this
+ * file:
+ *
+ * Written by Tadeusz Kobus and Maciej Kokocinski, as a modification
+ * of java.util.ConcurrentSkipListMap.
+ *
+ * The original implementation of ConcurrentSkipListMap was written by 
+ * Doug Lea with assistance from members of JCP JSR-166 Expert Group 
+ * and released to the public domain, as explained at  
+ * http://creativecommons.org/publicdomain/zero/1.0/
+ */
+
+package org.tkobciam.mvskiplistmap;
+
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.VarHandle;
+import java.util.AbstractCollection;
+import java.util.AbstractMap;
+import java.util.AbstractSet;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Map;
+import java.util.NavigableSet;
+import java.util.NoSuchElementException;
+import java.util.Random;
+import java.util.Set;
+import java.util.SortedMap;
+import java.util.Spliterator;
+import java.util.concurrent.ConcurrentSkipListMap;
+import java.util.function.BiFunction;
+import java.util.function.Consumer;
+import java.util.function.Function;
+import java.util.function.Predicate;
+
+public class MvSkipListMap<K, V> extends AbstractMap<K, V> implements MultiversionNavigableMap<K, V> {// extends
+																										// AbstractMap<K,V>
+																										// {
+//    implements ConcurrentNavigableMap<K,V>, Cloneable, Serializable {
+	/*
+	 * Notation guide for local variables Node: b, n, f, p for predecessor, node,
+	 * successor, aux Index: q, r, d for index node, right, down. Head: h Keys: k,
+	 * key Values: v, value Comparisons: c
+	 */
+
+	private static final long serialVersionUID = -8627078645895051601L;
+
+	/**
+	 * The comparator used to maintain order in this map, or null if using natural
+	 * ordering. (Non-private to simplify access in nested classes.)
+	 * 
+	 * @serial
+	 */
+	final Comparator<? super K> comparator;
+
+	/** Lazily initialized topmost index of the skiplist. */
+	private transient Index<K, V> head;
+	/** Lazily initialized element count */
+	// private transient LongAdder adder;
+//	private transient KeySet<K, V> keySet;
+//	/** Lazily initialized values collection */
+//	private transient Values<K, V> values;
+//	/** Lazily initialized entry set */
+//	private transient EntrySet<K, V> entrySet;
+//	/** Lazily initialized descending map */
+//	private transient SubMap<K, V> descendingMap;
+
+	private long currentVersion = 0;
+	private SubMap<K,V> snapshots = null;
+
+	/* ---------------- Utilities -------------- */
+
+	/**
+	 * Compares using comparator or natural ordering if null. Called only by methods
+	 * that have performed required type checks.
+	 */
+	@SuppressWarnings({ "unchecked", "rawtypes" })
+	static int cpr(Comparator c, Object x, Object y) {
+		return (c != null) ? c.compare(x, y) : ((Comparable) x).compareTo(y);
+	}
+
+	/**
+	 * Returns the header for base node list, or null if uninitialized
+	 */
+	final Node<K, V> baseHead() {
+		Index<K, V> h;
+		VarHandle.acquireFence();
+		return ((h = head) == null) ? null : h.node;
+	}
+
+	/**
+	 * Tries to unlink deleted node n from predecessor b (if both exist), by first
+	 * splicing in a marker if not already present. Upon return, node n is sure to
+	 * be unlinked from b, possibly via the actions of some other thread.
+	 *
+	 * @param b if nonnull, predecessor
+	 * @param n if nonnull, node known to be deleted
+	 */
+	static <K, V> void unlinkNode(Node<K, V> b, Node<K, V> n) {
+		if (b != null && n != null) {
+			Node<K, V> f, p;
+			for (;;) {
+				if ((f = n.next) != null && f.key == null) {
+					p = f.next; // already marked
+					break;
+				} else if (NEXT.compareAndSet(n, f, new Node<K, V>(null, null, f))) {
+					p = f; // add marker
+					break;
+				}
+			}
+			NEXT.compareAndSet(b, n, p);
+		}
+	}
+
+//	/**
+//	 * Adds to element count, initializing adder if necessary
+//	 *
+//	 * @param c count to add
+//	 */
+//	private void addCount(long c) {
+//		LongAdder a;
+//		do {
+//		} while ((a = adder) == null && !ADDER.compareAndSet(this, null, a = new LongAdder()));
+//		a.add(c);
+//	}
+//
+//	/**
+//	 * Returns element count, initializing adder if necessary.
+//	 */
+//	final long getAdderCount() {
+//		LongAdder a;
+//		long c;
+//		do {
+//		} while ((a = adder) == null && !ADDER.compareAndSet(this, null, a = new LongAdder()));
+//		return ((c = a.sum()) <= 0L) ? 0L : c; // ignore transient negatives
+//	}
+
+	/* ---------------- Traversal -------------- */
+
+	/**
+	 * Returns an index node with key strictly less than given key. Also unlinks
+	 * indexes to deleted nodes found along the way. Callers rely on this
+	 * side-effect of clearing indices to deleted nodes.
+	 *
+	 * @param key if nonnull the key
+	 * @return a predecessor node of key, or null if uninitialized or null key
+	 */
+	private Node<K, V> findPredecessor(Object key, Comparator<? super K> cmp) {
+		Index<K, V> q;
+		VarHandle.acquireFence();
+		if ((q = head) == null || key == null)
+			return null;
+		else {
+			for (Index<K, V> r, d;;) {
+				while ((r = q.right) != null) {
+					Node<K, V> p;
+					K k;
+					if ((p = r.node) == null || (k = p.key) == null || p.isTerminated()) // unlink index to deleted node
+						RIGHT.compareAndSet(q, r, r.right);
+					else if (cpr(cmp, key, k) > 0)
+						q = r;
+					else
+						break;
+				}
+				if ((d = q.down) != null)
+					q = d;
+				else
+					return q.node;
+			}
+		}
+	}
+
+	/**
+	 * Returns node holding key or null if no such, clearing out any deleted nodes
+	 * seen along the way. Repeatedly traverses at base-level looking for key
+	 * starting at predecessor returned from findPredecessor, processing base-level
+	 * deletions as encountered. Restarts occur, at traversal step encountering node
+	 * n, if n's key field is null, indicating it is a marker, so its predecessor is
+	 * deleted before continuing, which we help do by re-finding a valid
+	 * predecessor. The traversal loops in doPut, doRemove, and findNear all include
+	 * the same checks.
+	 *
+	 * @param key the key
+	 * @return node holding key, or null if no such
+	 */
+	private Node<K, V> findNode(Object key) {
+		if (key == null)
+			throw new NullPointerException(); // don't postpone errors
+		Comparator<? super K> cmp = comparator;
+		Node<K, V> b;
+		outer: while ((b = findPredecessor(key, cmp)) != null) {
+			for (;;) {
+				Node<K, V> n;
+				K k;
+				int c;
+				if ((n = b.next) == null)
+					break outer; // empty
+				else if ((k = n.key) == null)
+					break; // b is deleted
+				// else if ((v = n.val) == null)
+				else if (n.isTerminated())
+					unlinkNode(b, n); // n is deleted
+				else if ((c = cpr(cmp, key, k)) > 0)
+					b = n;
+				else if (c == 0)
+					return n;
+				else
+					break outer;
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * Gets value for key. Same idea as findNode, except skips over deletions and
+	 * markers, and returns first encountered value to avoid possibly inconsistent
+	 * rereads.
+	 *
+	 * @param key the key
+	 * @return the value, or null if absent
+	 */
+	private V doGet(Object key) {
+		return doGet(key, NEWEST_VERSION);
+	}
+
+	private V doGet(Object key, long version) {
+		Index<K, V> q;
+		VarHandle.acquireFence();
+		if (key == null)
+			throw new NullPointerException();
+		Comparator<? super K> cmp = comparator;
+		Node<K, V> result = null;
+		if ((q = head) != null) {
+			outer: for (Index<K, V> r, d;;) {
+				while ((r = q.right) != null) {
+					Node<K, V> p;
+					K k;
+					Node<K, V> v;
+					int c;
+					// if ((p = r.node) == null || (k = p.key) == null || (v = p.val) == null)
+					if ((p = r.node) == null || (k = p.key) == null) {
+						RIGHT.compareAndSet(q, r, r.right);
+					} else {
+						v = p;
+						if (p.isTerminated())
+							RIGHT.compareAndSet(q, r, r.right);
+						else if ((c = cpr(cmp, key, k)) > 0)
+							q = r;
+						else if (c == 0) {
+							result = v;
+							break outer;
+						} else
+							break;
+					}
+				}
+				if ((d = q.down) != null)
+					q = d;
+				else {
+					Node<K, V> b, n;
+					if ((b = q.node) != null) {
+						while ((n = b.next) != null) {
+							V v;
+							int c;
+							K k = n.key;
+							// if ((v = n.val) == null || k == null || (c = cpr(cmp, key, k)) > 0)
+							if (n.isTerminated() || k == null || (c = cpr(cmp, key, k)) > 0)
+								b = n;
+							else {
+								if (c == 0)
+									result = n;
+								break;
+							}
+						}
+					}
+					break;
+				}
+			}
+		}
+		if (result != null) {
+			return getProperValue(result, version);
+		}
+		return null;
+	}
+
+	private V getProperValue(Node<K, V> node, long version) {
+		Revision<K, V> revision;
+		if (version == NEWEST_VERSION)
+			revision = node.getNewestRevision();
+		else
+			revision = node.getRevision(version, this, node.key);
+
+		if (revision == null || revision == Revision.TERMINATOR)
+			return null;
+		return revision.value;
+	}
+
+	/* ---------------- Insertion -------------- */
+
+	/**
+	 * Added to replaced the nextSecondarySeed from the internal
+	 * java.util.concurrent threadLocal.
+	 **/
+	static class ThreadLocalRandom {
+		static ThreadLocal<Random> tlr = ThreadLocal.withInitial(() -> new Random());
+
+		static final int nextSecondarySeed() {
+			return tlr.get().nextInt();
+		}
+	}
+
+	/**
+	 * Main insertion method. Adds element if not present, or replaces value if
+	 * present and onlyIfAbsent is false.
+	 *
+	 * @param key          the key
+	 * @param value        the value that must be associated with key
+	 * @param onlyIfAbsent if should not insert if already present
+	 * @return the newly inserted revision
+	 */
+	private Revision<K, V> doPut(K key, V value, long optimisticVersion, BatchDescriptor<K, V> descriptor,
+			boolean firstRevision) {
+		if (key == null)
+			throw new NullPointerException();
+		Comparator<? super K> cmp = comparator;
+		Revision<K, V> revision = new Revision<K, V>(value, -optimisticVersion, descriptor, null);
+		for (;;) {
+			Index<K, V> h;
+			Node<K, V> b;
+			VarHandle.acquireFence();
+			int levels = 0; // number of levels descended
+			if ((h = head) == null) { // try to initialize
+				Node<K, V> base = new Node<K, V>(null, null, null);
+				h = new Index<K, V>(base, null, null);
+				b = (HEAD.compareAndSet(this, null, h)) ? base : null;
+			} else {
+				for (Index<K, V> q = h, r, d;;) { // count while descending
+					while ((r = q.right) != null) {
+						Node<K, V> p;
+						K k;
+						// if ((p = r.node) == null || (k = p.key) == null || p.val == null)
+						if ((p = r.node) == null || (k = p.key) == null || p.isTerminated())
+							RIGHT.compareAndSet(q, r, r.right);
+						else if (cpr(cmp, key, k) > 0)
+							q = r;
+						else
+							break;
+					}
+					if ((d = q.down) != null) {
+						++levels;
+						q = d;
+					} else {
+						b = q.node;
+						break;
+					}
+				}
+			}
+			if (b != null) {
+				Node<K, V> z = null; // new node, if inserted
+				for (;;) { // find insertion point
+					Node<K, V> n, p;
+					K k;
+					V v;
+					int c;
+					if ((n = b.next) == null) {
+						if (b.key == null) // if empty, type check key now
+							cpr(cmp, key, key);
+						c = -1;
+					} else if ((k = n.key) == null)
+						break; // can't append; restart
+					// else if ((v = n.val) == null) {
+					else if (n.isTerminated()) {
+						unlinkNode(b, n);
+						c = 1;
+					} else if ((c = cpr(cmp, key, k)) > 0)
+						b = n;
+					// else if (c == 0 && (onlyIfAbsent || VAL.compareAndSet(n, v, value)))
+					else if (c == 0) {
+						if (n.putRevision(revision, optimisticVersion, firstRevision, this)) {
+							return revision;
+						}
+						break; // can't append; restart
+					}
+
+					revision.next = null;
+					if (descriptor != null && descriptor.acquireVersion() > 0) {
+						// Additional check for a situation in which someone else helped the batch
+						// to complete and at the same time the revision had not been found in the while
+						// loop above (e.g. because
+						// it was already GC). If the version is negative, it means that we can proceed.
+						// If someone is quicker than
+						// us, the CAS below will fail.
+						return null;
+					}
+					if (c < 0 && NEXT.compareAndSet(b, n, p = new Node<K, V>(key, revision, n))) {
+						z = p;
+						break;
+					}
+				}
+
+				if (z != null) {
+					int lr = ThreadLocalRandom.nextSecondarySeed();
+					if ((lr & 0x3) == 0) { // add indices with 1/4 prob
+						int hr = ThreadLocalRandom.nextSecondarySeed();
+						long rnd = ((long) hr << 32) | ((long) lr & 0xffffffffL);
+						int skips = levels; // levels to descend before add
+						Index<K, V> x = null;
+						for (;;) { // create at most 62 indices
+							x = new Index<K, V>(z, x, null);
+							if (rnd >= 0L || --skips < 0)
+								break;
+							else
+								rnd <<= 1;
+						}
+						if (addIndices(h, skips, x, cmp) && skips < 0 && head == h) { // try to add new level
+							Index<K, V> hx = new Index<K, V>(z, x, null);
+							Index<K, V> nh = new Index<K, V>(h.node, h, hx);
+							HEAD.compareAndSet(this, h, nh);
+						}
+						// if (z.val == null) // deleted while adding indices
+						if (z.isTerminated()) // deleted while adding indices
+							findPredecessor(key, cmp); // clean
+					}
+					// addCount(1L);
+					return revision;
+				}
+			}
+		}
+	}
+
+	/**
+	 * Add indices after an insertion. Descends iteratively to the highest level of
+	 * insertion, then recursively, to chain index nodes to lower ones. Returns null
+	 * on (staleness) failure, disabling higher-level insertions. Recursion depths
+	 * are exponentially less probable.
+	 *
+	 * @param q     starting index for current level
+	 * @param skips levels to skip before inserting
+	 * @param x     index for this insertion
+	 * @param cmp   comparator
+	 */
+	static <K, V> boolean addIndices(Index<K, V> q, int skips, Index<K, V> x, Comparator<? super K> cmp) {
+		Node<K, V> z;
+		K key;
+		if (x != null && (z = x.node) != null && (key = z.key) != null && q != null) { // hoist checks
+			boolean retrying = false;
+			for (;;) { // find splice point
+				Index<K, V> r, d;
+				int c;
+				if ((r = q.right) != null) {
+					Node<K, V> p;
+					K k;
+					// if ((p = r.node) == null || (k = p.key) == null || p.val == null) {
+					if ((p = r.node) == null || (k = p.key) == null || p.isTerminated()) {
+						RIGHT.compareAndSet(q, r, r.right);
+						c = 0;
+					} else if ((c = cpr(cmp, key, k)) > 0)
+						q = r;
+					else if (c == 0)
+						break; // stale
+				} else
+					c = -1;
+
+				if (c < 0) {
+					if ((d = q.down) != null && skips > 0) {
+						--skips;
+						q = d;
+					} else if (d != null && !retrying && !addIndices(d, 0, x.down, cmp))
+						break;
+					else {
+						x.right = r;
+						if (RIGHT.compareAndSet(q, r, x))
+							return true;
+						else
+							retrying = true; // re-find splice point
+					}
+				}
+			}
+		}
+		return false;
+	}
+
+	/* ---------------- Deletion -------------- */
+
+	/**
+	 * Main insertion method. Adds element if not present, or replaces value if
+	 * present and onlyIfAbsent is false.
+	 *
+	 * @param key          the key
+	 * @param value        the value that must be associated with key
+	 * @param onlyIfAbsent if should not insert if already present
+	 * @return the newly inserted revision
+	 */
+	private Revision<K, V> doRemove(K key, long optimisticVersion) {
+		if (key == null)
+			throw new NullPointerException();
+		Comparator<? super K> cmp = comparator;
+		for (;;) {
+			Index<K, V> h;
+			Node<K, V> b;
+			VarHandle.acquireFence();
+			int levels = 0; // number of levels descended
+			if ((h = head) == null) { // try to initialize
+				Node<K, V> base = new Node<K, V>(null, null, null);
+				h = new Index<K, V>(base, null, null);
+				b = (HEAD.compareAndSet(this, null, h)) ? base : null;
+			} else {
+				for (Index<K, V> q = h, r, d;;) { // count while descending
+					while ((r = q.right) != null) {
+						Node<K, V> p;
+						K k;
+						// if ((p = r.node) == null || (k = p.key) == null || p.val == null)
+						if ((p = r.node) == null || (k = p.key) == null || p.isTerminated())
+							RIGHT.compareAndSet(q, r, r.right);
+						else if (cpr(cmp, key, k) > 0)
+							q = r;
+						else
+							break;
+					}
+					if ((d = q.down) != null) {
+						++levels;
+						q = d;
+					} else {
+						b = q.node;
+						break;
+					}
+				}
+			}
+			if (b != null) {
+				for (;;) { // find insertion point
+					Node<K, V> n, p;
+					K k;
+					V v;
+					int c;
+					if ((n = b.next) == null) {
+						if (b.key == null) // if empty, type check key now
+							cpr(cmp, key, key);
+						c = -1;
+					} else if ((k = n.key) == null)
+						break; // can't append; restart
+					// else if ((v = n.val) == null) {
+					else if (n.isTerminated()) {
+						unlinkNode(b, n);
+						c = 1;
+					} else if ((c = cpr(cmp, key, k)) > 0) {
+						b = n;
+						continue;
+					}
+					// else if (c == 0 && (onlyIfAbsent || VAL.compareAndSet(n, v, value)))
+					else if (c == 0) {
+						return n.putTombstoneRevisionIfNecessary(optimisticVersion);
+					}
+
+					break;
+				}
+
+				return null;
+			}
+		}
+	}
+
+//	final V doRemove(Object key, Object value) {
+//		if (key == null)
+//			throw new NullPointerException();
+//		Comparator<? super K> cmp = comparator;
+//		V result = null;
+//		Node<K, V> b;
+//		outer: while ((b = findPredecessor(key, cmp)) != null && result == null) {
+//			for (;;) {
+//				Node<K, V> n;
+//				K k;
+//				V v;
+//				int c;
+//				if ((n = b.next) == null)
+//					break outer;
+//				else if ((k = n.key) == null)
+//					break;
+//				else if ((v = n.val) == null)
+//					unlinkNode(b, n);
+//				else if ((c = cpr(cmp, key, k)) > 0)
+//					b = n;
+//				else if (c < 0)
+//					break outer;
+//				else if (value != null && !value.equals(v))
+//					break outer;
+//				else if (VAL.compareAndSet(n, v, null)) {
+//					result = v;
+//					unlinkNode(b, n);
+//					break; // loop to clean up
+//				}
+//			}
+//		}
+//		if (result != null) {
+//			tryReduceLevel();
+//			addCount(-1L);
+//		}
+//		return result;
+//	}
+
+	/**
+	 * Possibly reduce head level if it has no nodes. This method can (rarely) make
+	 * mistakes, in which case levels can disappear even though they are about to
+	 * contain index nodes. This impacts performance, not correctness. To minimize
+	 * mistakes as well as to reduce hysteresis, the level is reduced by one only if
+	 * the topmost three levels look empty. Also, if the removed level looks
+	 * non-empty after CAS, we try to change it back quick before anyone notices our
+	 * mistake! (This trick works pretty well because this method will practically
+	 * never make mistakes unless current thread stalls immediately before first
+	 * CAS, in which case it is very unlikely to stall again immediately afterwards,
+	 * so will recover.)
+	 *
+	 * We put up with all this rather than just let levels grow because otherwise,
+	 * even a small map that has undergone a large number of insertions and removals
+	 * will have a lot of levels, slowing down access more than would an occasional
+	 * unwanted reduction.
+	 */
+	private void tryReduceLevel() {
+		Index<K, V> h, d, e;
+		if ((h = head) != null && h.right == null && (d = h.down) != null && d.right == null && (e = d.down) != null
+				&& e.right == null && HEAD.compareAndSet(this, h, d) && h.right != null) // recheck
+			HEAD.compareAndSet(this, d, h); // try to backout
+	}
+
+	/* ---------------- Finding and removing first element -------------- */
+
+	/**
+	 * Gets first valid node, unlinking deleted nodes if encountered.
+	 * 
+	 * @return first node or null if empty
+	 */
+	final Node<K, V> findFirst() {
+		return findFirst(NEWEST_VERSION);
+	}
+
+	final Node<K, V> findFirst(long version) {
+		Node<K, V> b, n;
+		if ((b = baseHead()) != null) {
+			while ((n = b.next) != null) {
+				// if (n.val == null)
+				if (n.isTerminated())
+					unlinkNode(b, n);
+				else if (getProperValue(n, version) != null)
+					return n;
+				b = n;
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * Entry snapshot version of findFirst
+	 */
+	final AbstractMap.SimpleImmutableEntry<K, V> findFirstEntry() {
+		return findFirstEntry(NEWEST_VERSION);
+	}
+
+	final AbstractMap.SimpleImmutableEntry<K, V> findFirstEntry(long version) {
+		Node<K, V> b, n;
+		V v;
+		if ((b = baseHead()) != null) {
+			while ((n = b.next) != null) {
+				// if ((v = n.val) == null)
+				if (n.isTerminated())
+					unlinkNode(b, n);
+				else if ((v = getProperValue(n, version)) != null)
+					return new AbstractMap.SimpleImmutableEntry<K, V>(n.key, v);
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * Removes first entry; returns its snapshot.
+	 * 
+	 * @return null if empty, else snapshot of first entry
+	 */
+	private AbstractMap.SimpleImmutableEntry<K, V> doRemoveFirstEntry() {
+		return doRemoveFirstEntry(NEWEST_VERSION);
+	}
+
+	private AbstractMap.SimpleImmutableEntry<K, V> doRemoveFirstEntry(long version) {
+		throw new UnsupportedOperationException();
+//        Node<K,V> b, n; V v;
+//        if ((b = baseHead()) != null) {
+//            while ((n = b.next) != null) {
+//                if ((v = n.val) == null || VAL.compareAndSet(n, v, null)) {
+//                    K k = n.key;
+//                    unlinkNode(b, n);
+//                    if (v != null) {
+//                        tryReduceLevel();
+//                        findPredecessor(k, comparator); // clean index
+//                        addCount(-1L);
+//                        return new AbstractMap.SimpleImmutableEntry<K,V>(k, v);
+//                    }
+//                }
+//            }
+//        }
+//        return null;
+	}
+
+	/* ---------------- Finding and removing last element -------------- */
+
+	/**
+	 * Specialized version of find to get last valid node.
+	 * 
+	 * @return last node or null if empty
+	 */
+	final Node<K, V> findLast() {
+		return findLast(NEWEST_VERSION);
+	}
+
+	final Node<K, V> findLast(long version) {
+		Node<K, V> result = null;
+		outer: for (;;) {
+			Index<K, V> q;
+			Node<K, V> b;
+			VarHandle.acquireFence();
+			if ((q = head) == null)
+				break;
+			for (Index<K, V> r, d;;) {
+				while ((r = q.right) != null) {
+					Node<K, V> p;
+					// if ((p = r.node) == null || p.val == null)
+					if ((p = r.node) == null || p.isTerminated())
+						RIGHT.compareAndSet(q, r, r.right);
+					else
+						q = r;
+				}
+				if ((d = q.down) != null)
+					q = d;
+				else {
+					b = q.node;
+					break;
+				}
+			}
+			if (b != null) {
+				for (;;) {
+					Node<K, V> n;
+					if ((n = b.next) == null) {
+						if (b.key == null) // empty
+							break outer;
+						else {
+							result = b;
+							break outer;
+						}
+					} else if (n.key == null)
+						break;
+					// else if (n.val == null)
+					else if (n.isTerminated())
+						unlinkNode(b, n);
+					else
+						b = n;
+				}
+			}
+		}
+
+		while (result != null) {
+			V v = getProperValue(result, version);
+			if (v != null)
+				return result;
+
+			result = findNear(result.key, LT, comparator, version);
+		}
+
+		return null;
+	}
+
+	/**
+	 * Entry version of findLast
+	 * 
+	 * @return Entry for last node or null if empty
+	 */
+	final AbstractMap.SimpleImmutableEntry<K, V> findLastEntry() {
+		return findLastEntry(NEWEST_VERSION);
+	}
+
+	final AbstractMap.SimpleImmutableEntry<K, V> findLastEntry(long version) {
+		throw new UnsupportedOperationException();
+//		for (;;) {
+//			Node<K, V> n;
+//			V v;
+//			if ((n = findLast()) == null)
+//				return null;
+//			// if ((v = n.val) != null)
+//			// return new AbstractMap.SimpleImmutableEntry<K,V>(n.key, v);
+//			if (n.isTerminated())
+//				return null;
+//			Revision<K, V> revision = n.getNewestRevision();
+//			if (revision != null)
+//				return new AbstractMap.SimpleImmutableEntry<K, V>(n.key, revision.value);
+//			return null;
+//		}
+	}
+
+	/**
+	 * Removes last entry; returns its snapshot. Specialized variant of doRemove.
+	 * 
+	 * @return null if empty, else snapshot of last entry
+	 */
+	private Map.Entry<K, V> doRemoveLastEntry() {
+		return doRemoveLastEntry(NEWEST_VERSION);
+	}
+
+	private Map.Entry<K, V> doRemoveLastEntry(long version) {
+		throw new UnsupportedOperationException();
+//        outer: for (;;) {
+//            Index<K,V> q; Node<K,V> b;
+//            VarHandle.acquireFence();
+//            if ((q = head) == null)
+//                break;
+//            for (;;) {
+//                Index<K,V> d, r; Node<K,V> p;
+//                while ((r = q.right) != null) {
+//                    if ((p = r.node) == null || p.val == null)
+//                        RIGHT.compareAndSet(q, r, r.right);
+//                    else if (p.next != null)
+//                        q = r;  // continue only if a successor
+//                    else
+//                        break;
+//                }
+//                if ((d = q.down) != null)
+//                    q = d;
+//                else {
+//                    b = q.node;
+//                    break;
+//                }
+//            }
+//            if (b != null) {
+//                for (;;) {
+//                    Node<K,V> n; K k; V v;
+//                    if ((n = b.next) == null) {
+//                        if (b.key == null) // empty
+//                            break outer;
+//                        else
+//                            break; // retry
+//                    }
+//                    else if ((k = n.key) == null)
+//                        break;
+//                    else if ((v = n.val) == null)
+//                        unlinkNode(b, n);
+//                    else if (n.next != null)
+//                        b = n;
+//                    else if (VAL.compareAndSet(n, v, null)) {
+//                        unlinkNode(b, n);
+//                        tryReduceLevel();
+//                        findPredecessor(k, comparator); // clean index
+//                        addCount(-1L);
+//                        return new AbstractMap.SimpleImmutableEntry<K,V>(k, v);
+//                    }
+//                }
+//            }
+//        }
+//        return null;
+	}
+
+	/************ Relational operations **************/
+
+	// Control values OR'ed as arguments to findNear
+
+	private static final int EQ = 1;
+	private static final int LT = 2;
+	private static final int GT = 0; // Actually checked as !LT
+
+	/**
+	 * Utility for ceiling, floor, lower, higher methods.
+	 * 
+	 * @param key the key
+	 * @param rel the relation -- OR'ed combination of EQ, LT, GT
+	 * @return nearest node fitting relation, or null if no such
+	 */
+	final Node<K, V> findNear(K key, int rel, Comparator<? super K> cmp) {
+		return findNear(key, rel, cmp, NEWEST_VERSION);
+	}
+
+	final Node<K, V> findNear(K key, int rel, Comparator<? super K> cmp, long version) {
+		if (key == null)
+			throw new NullPointerException();
+		Node<K, V> result;
+		outer: for (Node<K, V> b;;) {
+			if ((b = findPredecessor(key, cmp)) == null) {
+				result = null;
+				break; // empty
+			}
+			for (;;) {
+				Node<K, V> n;
+				K k;
+				int c;
+				if ((n = b.next) == null) {
+					result = ((rel & LT) != 0 && b.key != null) ? b : null;
+					if (result == null || getProperValue(result, version) != null)
+						break outer;
+					key = result.key;
+					result = null;
+					continue outer;
+				} else if ((k = n.key) == null)
+					break;
+				// else if (n.val == null)
+				else if (n.isTerminated())
+					unlinkNode(b, n);
+				else if ((c = cpr(cmp, key, k)) == 0 && (rel & EQ) != 0) {
+					result = n;
+					if (getProperValue(result, version) != null)
+						break outer;
+					rel &= ~EQ;
+					if ((rel & LT) != 0) {
+						key = result.key;
+						result = null;
+						continue outer;
+					} else {
+						result = null;
+						b = n;
+					}
+				} else if (c < 0 && (rel & LT) == 0) {
+					result = n;
+					if (getProperValue(result, version) != null)
+						break outer;
+					key = result.key;
+					continue outer;
+				} else if (c <= 0 && (rel & LT) != 0) {
+					result = (b.key != null) ? b : null;
+					if (result == null || getProperValue(result, version) != null)
+						break outer;
+					key = result.key;
+					result = null;
+					continue outer;
+				} else
+					b = n;
+			}
+		}
+		return result;
+
+	}
+
+	/**
+	 * Variant of findNear returning SimpleImmutableEntry
+	 * 
+	 * @param key the key
+	 * @param rel the relation -- OR'ed combination of EQ, LT, GT
+	 * @return Entry fitting relation, or null if no such
+	 */
+	final AbstractMap.SimpleImmutableEntry<K, V> findNearEntry(K key, int rel, Comparator<? super K> cmp) {
+		return findNearEntry(key, rel, cmp, NEWEST_VERSION);
+		// throw new UnsupportedOperationException();
+//		for (;;) {
+//			Node<K, V> n;
+//			V v;
+//			if ((n = findNear(key, rel, cmp)) == null)
+//				return null;
+//			// if ((v = n.val) != null)
+//			if (n.key == null || n.isTerminated())
+//				continue;
+//			v = n.getNewestRevision().value;
+//			if (v != null)
+//				return new AbstractMap.SimpleImmutableEntry<K, V>(n.key, v);
+//			else
+//				return null;
+//		}
+	}
+
+	final AbstractMap.SimpleImmutableEntry<K, V> findNearEntry(K key, int rel, Comparator<? super K> cmp,
+			long version) {
+		// throw new UnsupportedOperationException();
+		for (;;) {
+			Node<K, V> n;
+			V v;
+			if ((n = findNear(key, rel, cmp)) == null)
+				return null;
+			// if ((v = n.val) != null)
+			if (n.key == null || n.isTerminated())
+				continue;
+			v = getProperValue(n, version);
+			if (v != null)
+				return new AbstractMap.SimpleImmutableEntry<K, V>(n.key, v);
+			else
+				return null;
+		}
+	}
+
+	/* ---------------- Constructors -------------- */
+
+	/**
+	 * Constructs a new, empty map, sorted according to the {@linkplain Comparable
+	 * natural ordering} of the keys.
+	 */
+	public MvSkipListMap() {
+		this.comparator = null;
+	}
+
+	/**
+	 * Constructs a new, empty map, sorted according to the specified comparator.
+	 *
+	 * @param comparator the comparator that will be used to order this map. If
+	 *                   {@code null}, the {@linkplain Comparable natural ordering}
+	 *                   of the keys will be used.
+	 */
+	public MvSkipListMap(Comparator<? super K> comparator) {
+		this.comparator = comparator;
+	}
+
+	/**
+	 * Constructs a new map containing the same mappings as the given map, sorted
+	 * according to the {@linkplain Comparable natural ordering} of the keys.
+	 *
+	 * @param m the map whose mappings are to be placed in this map
+	 * @throws ClassCastException   if the keys in {@code m} are not
+	 *                              {@link Comparable}, or are not mutually
+	 *                              comparable
+	 * @throws NullPointerException if the specified map or any of its keys or
+	 *                              values are null
+	 */
+	public MvSkipListMap(Map<? extends K, ? extends V> m) {
+		this.comparator = null;
+		putAll(m);
+	}
+
+	/**
+	 * Constructs a new map containing the same mappings and using the same ordering
+	 * as the specified sorted map.
+	 *
+	 * @param m the sorted map whose mappings are to be placed in this map, and
+	 *          whose comparator is to be used to sort this map
+	 * @throws NullPointerException if the specified sorted map or any of its keys
+	 *                              or values are null
+	 */
+	public MvSkipListMap(SortedMap<K, ? extends V> m) {
+		this.comparator = m.comparator();
+		buildFromSorted(m); // initializes transients
+	}
+
+	/**
+	 * Returns a shallow copy of this {@code ConcurrentSkipListMap} instance. (The
+	 * keys and values themselves are not cloned.)
+	 *
+	 * @return a shallow copy of this map
+	 */
+	public MvSkipListMap<K, V> clone() {
+		throw new UnsupportedOperationException();
+//        try {
+//            @SuppressWarnings("unchecked")
+//            ConcurrentSkipListMap<K,V> clone =
+//                (ConcurrentSkipListMap<K,V>) super.clone();
+//            clone.keySet = null;
+//            clone.entrySet = null;
+//            clone.values = null;
+//            clone.descendingMap = null;
+//            clone.adder = null;
+//            clone.buildFromSorted(this);
+//            return clone;
+//        } catch (CloneNotSupportedException e) {
+//            throw new InternalError();
+//        }
+	}
+
+	/**
+	 * Streamlined bulk insertion to initialize from elements of given sorted map.
+	 * Call only from constructor or clone method.
+	 */
+	private void buildFromSorted(SortedMap<K, ? extends V> map) {
+		throw new UnsupportedOperationException();
+//        if (map == null)
+//            throw new NullPointerException();
+//        Iterator<? extends Map.Entry<? extends K, ? extends V>> it =
+//            map.entrySet().iterator();
+//
+//        /*
+//         * Add equally spaced indices at log intervals, using the bits
+//         * of count during insertion. The maximum possible resulting
+//         * level is less than the number of bits in a long (64). The
+//         * preds array tracks the current rightmost node at each
+//         * level.
+//         */
+//        @SuppressWarnings("unchecked")
+//        Index<K,V>[] preds = (Index<K,V>[])new Index<?,?>[64];
+//        Node<K,V> bp = new Node<K,V>(null, null, null);
+//        Index<K,V> h = preds[0] = new Index<K,V>(bp, null, null);
+//        long count = 0;
+//
+//        while (it.hasNext()) {
+//            Map.Entry<? extends K, ? extends V> e = it.next();
+//            K k = e.getKey();
+//            V v = e.getValue();
+//            if (k == null || v == null)
+//                throw new NullPointerException();
+//            Node<K,V> z = new Node<K,V>(k, v, null);
+//            bp = bp.next = z;
+//            if ((++count & 3L) == 0L) {
+//                long m = count >>> 2;
+//                int i = 0;
+//                Index<K,V> idx = null, q;
+//                do {
+//                    idx = new Index<K,V>(z, idx, null);
+//                    if ((q = preds[i]) == null)
+//                        preds[i] = h = new Index<K,V>(h.node, h, idx);
+//                    else
+//                        preds[i] = q.right = idx;
+//                } while (++i < preds.length && ((m >>>= 1) & 1L) != 0L);
+//            }
+//        }
+//        if (count != 0L) {
+//            VarHandle.releaseFence(); // emulate volatile stores
+//            addCount(count);
+//            head = h;
+//            VarHandle.fullFence();
+//        }
+	}
+
+	/* ---------------- Serialization -------------- */
+
+	// removed
+
+	/* ------ Map API methods ------ */
+
+	/**
+	 * Returns {@code true} if this map contains a mapping for the specified key.
+	 *
+	 * @param key key whose presence in this map is to be tested
+	 * @return {@code true} if this map contains a mapping for the specified key
+	 * @throws ClassCastException   if the specified key cannot be compared with the
+	 *                              keys currently in the map
+	 * @throws NullPointerException if the specified key is null
+	 */
+	public boolean containsKey(Object key) {
+		return doGet(key, NEWEST_VERSION) != null;
+	}
+
+	private boolean containsKey(Object key, long version) {
+		return doGet(key, version) != null;
+	}
+
+	/**
+	 * Returns the value to which the specified key is mapped, or {@code null} if
+	 * this map contains no mapping for the key.
+	 *
+	 * <p>
+	 * More formally, if this map contains a mapping from a key {@code k} to a value
+	 * {@code v} such that {@code key} compares equal to {@code k} according to the
+	 * map's ordering, then this method returns {@code v}; otherwise it returns
+	 * {@code null}. (There can be at most one such mapping.)
+	 *
+	 * @throws ClassCastException   if the specified key cannot be compared with the
+	 *                              keys currently in the map
+	 * @throws NullPointerException if the specified key is null
+	 */
+	public V get(Object key) {
+		return doGet(key, NEWEST_VERSION);
+	}
+
+	private V get(Object key, long version) {
+		return doGet(key, version);
+	}
+
+	/**
+	 * Returns the value to which the specified key is mapped, or the given
+	 * defaultValue if this map contains no mapping for the key.
+	 *
+	 * @param key          the key
+	 * @param defaultValue the value to return if this map contains no mapping for
+	 *                     the given key
+	 * @return the mapping for the key, if present; else the defaultValue
+	 * @throws NullPointerException if the specified key is null
+	 * @since 1.8
+	 */
+	public V getOrDefault(Object key, V defaultValue) {
+		return getOrDefault(key, defaultValue, NEWEST_VERSION);
+	}
+
+	private V getOrDefault(Object key, V defaultValue, long version) {
+		V v;
+		return (v = doGet(key, version)) == null ? defaultValue : v;
+	}
+
+	/**
+	 * Associates the specified value with the specified key in this map. If the map
+	 * previously contained a mapping for the key, the old value is replaced.
+	 *
+	 * @param key   key with which the specified value is to be associated
+	 * @param value value to be associated with the specified key
+	 * @return the previous value associated with the specified key, or {@code null}
+	 *         if there was no mapping for the key
+	 * @throws ClassCastException   if the specified key cannot be compared with the
+	 *                              keys currently in the map
+	 * @throws NullPointerException if the specified key or value is null
+	 */
+	public V put(K key, V value) {
+		if (key == null || value == null)
+			throw new NullPointerException();
+
+		long optimisticVersion = (long) CURRENT_VERSION.getAcquire(this) + 1;
+		Revision<K, V> revision = doPut(key, value, -optimisticVersion, null, true);
+
+		long finalVersion = helpSingle(revision, key);
+
+		publishVersion(finalVersion);
+
+		revision = revision.acquireNext();
+		if (revision != null)
+			return revision.value;
+		return null;
+	}
+
+	public void put(Batch<K, V> batch) {
+		if (batch == null)
+			throw new NullPointerException();
+
+		int size = batch.map.size();
+		if (size == 0)
+			return;
+
+		Entry<K, V> first = batch.map.firstEntry();
+		if (size == 1) {
+			put(first.getKey(), first.getValue());
+			return;
+		}
+
+		long optimisticVersion = (long) CURRENT_VERSION.getAcquire(this) + 1;
+		BatchDescriptor<K, V> descriptor = new BatchDescriptor<>(batch, optimisticVersion);
+		Revision<K, V> revision = doPut(first.getKey(), first.getValue(), optimisticVersion, descriptor, true);
+
+		long finalVersion = helpBatch(descriptor, first.getKey(), true);
+		revision.setVersion(finalVersion); // other versions are set in helpBatch
+
+		publishVersion(descriptor.acquireVersion());
+	}
+
+	@Override
+	public void putAll(Map<? extends K, ? extends V> m) {
+		throw new UnsupportedOperationException();
+	}
+
+	private void publishVersion(long finalVersion) {
+		int i = 0;
+		for (i = 0; i < 5; i++) {
+			if (finalVersion == (long) CURRENT_VERSION.getAcquire(this)) {
+				break;
+			}
+		}
+		if (i == 5)
+			CURRENT_VERSION.getAndAdd(this, 1);
+	}
+
+	long helpPut(Revision<K, V> revision, K key) {
+		long revisionVersion = revision.acquireVersion();
+
+		if (revisionVersion > 0)
+			return revisionVersion;
+
+		BatchDescriptor<K, V> descriptor = revision.descriptor;
+		if (descriptor == null)
+			return helpSingle(revision, key);
+		return helpBatch(descriptor, key, false);
+	}
+
+	private long helpSingle(Revision<K, V> revision, K key) {
+		Revision<K, V> nextRevision = revision.acquireNext();
+		if (nextRevision != null && nextRevision.acquireVersion() < 0)
+			helpPut(nextRevision, key);
+
+		return revision.trySetVersion((long) CURRENT_VERSION.getAcquire(this) + 1);
+	}
+
+	@SuppressWarnings("unchecked")
+	private long helpBatch(BatchDescriptor<K, V> descriptor, K key, boolean masterRun) {
+		long version = descriptor.acquireVersion();
+		if (version > 0)
+			return version;
+
+		long optimisticVersion = -version;
+
+		Revision<K, V>[] revisions = null;
+		if (masterRun)
+			revisions = new Revision[descriptor.batch.map.size() - 1];
+		int i = 0;
+		for (var entry : descriptor.batch.map.tailMap(key, false).entrySet()) {
+			Revision<K, V> revision = doPut(entry.getKey(), entry.getValue(), optimisticVersion, descriptor, false);
+			// If revision == null, it means that we tried to put a revision but the batch
+			// is already completed
+			// and the revision is already deleted. Then there's no need to continue.
+			if (masterRun)
+				revisions[i++] = revision;
+		}
+
+		long finalVersion = descriptor.trySetVersion((long) CURRENT_VERSION.getAcquire(this) + 1);
+
+		if (masterRun) {
+			for (Revision<K, V> revision : revisions)
+				if (revision != null)
+					revision.setVersion(finalVersion);
+		}
+
+		return finalVersion;
+	}
+
+	/**
+	 * Removes the mapping for the specified key from this map if present.
+	 *
+	 * @param key key for which mapping should be removed
+	 * @return the previous value associated with the specified key, or {@code null}
+	 *         if there was no mapping for the key
+	 * @throws ClassCastException   if the specified key cannot be compared with the
+	 *                              keys currently in the map
+	 * @throws NullPointerException if the specified key is null
+	 */
+	public V remove(Object key) {
+		long optimisticVersion = (long) CURRENT_VERSION.getAcquire(this) + 1;
+		@SuppressWarnings("unchecked")
+		Revision<K, V> revision = doRemove((K) key, optimisticVersion);
+
+		if (revision == null)
+			return null;
+
+		long finalVersion = revision.trySetVersion((long) CURRENT_VERSION.getAcquire(this) + 1);
+
+		int i = 0;
+		for (i = 0; i < 5; i++) {
+			if (finalVersion == (long) CURRENT_VERSION.getAcquire(this)) {
+				break;
+			}
+		}
+		if (i == 5)
+			CURRENT_VERSION.getAndAdd(this, 1);
+
+		revision = revision.acquireNext();
+		return revision.value;
+	}
+
+	/**
+	 * Returns {@code true} if this map maps one or more keys to the specified
+	 * value. This operation requires time linear in the map size. Additionally, it
+	 * is possible for the map to change during execution of this method, in which
+	 * case the returned result may be inaccurate.
+	 *
+	 * @param value value whose presence in this map is to be tested
+	 * @return {@code true} if a mapping to {@code value} exists; {@code false}
+	 *         otherwise
+	 * @throws NullPointerException if the specified value is null
+	 */
+	public boolean containsValue(Object value) {
+		return containsValue(value, NEWEST_VERSION);
+//		if (value == null)
+//			throw new NullPointerException();
+//		Node<K, V> b, n;
+//		V v;
+//		if ((b = baseHead()) != null) {
+//			while ((n = b.next) != null) {
+//				// if ((v = n.val) != null && value.equals(v))
+//				if (n.isTerminated() && value.equals(n.getNewestRevision().value))
+//					return true;
+//				else
+//					b = n;
+//			}
+//		}
+//		return false;
+	}
+
+	private boolean containsValue(Object value, long version) {
+		if (value == null)
+			throw new NullPointerException();
+		Node<K, V> b, n;
+		V v;
+		if ((b = baseHead()) != null) {
+			while ((n = b.next) != null) {
+				// if ((v = n.val) != null && value.equals(v))
+				if (!n.isTerminated() && value.equals(getProperValue(n, version)))
+					return true;
+				else
+					b = n;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * {@inheritDoc}
+	 */
+	public int size() {
+		return size(NEWEST_VERSION);
+	}
+
+	public int size(long version) {
+		long count = 0;
+
+		for (var e : entrySet()) {
+			// if (e.getValue() != null)
+			count++;
+		}
+
+		return count >= Integer.MAX_VALUE ? Integer.MAX_VALUE : (int) count;
+	}
+
+	/**
+	 * {@inheritDoc}
+	 */
+	public boolean isEmpty() {
+		return isEmpty(NEWEST_VERSION);
+	}
+
+	public boolean isEmpty(long version) {
+		return findFirst(version) == null;
+	}
+
+	/**
+	 * Removes all of the mappings from this map.
+	 */
+	public void clear() {
+		clear(NEWEST_VERSION);
+	}
+
+	private void clear(long version) {
+		// TODO maybe clear should remove all versions older than some version
+		throw new UnsupportedOperationException();
+//		Index<K, V> h, r, d;
+//		Node<K, V> b;
+//		VarHandle.acquireFence();
+//		while ((h = head) != null) {
+//			if ((r = h.right) != null) // remove indices
+//				RIGHT.compareAndSet(h, r, null);
+//			else if ((d = h.down) != null) // remove levels
+//				HEAD.compareAndSet(this, h, d);
+//			else {
+//				long count = 0L;
+//				if ((b = h.node) != null) { // remove nodes
+//					Node<K, V> n;
+//					V v;
+//					while ((n = b.next) != null) {
+//						// if ((v = n.val) != null && VAL.compareAndSet(n, v, null)) {
+//						Revision<K,V> head = n.acquireRevisionHead();
+//						if (!n.isTerminated()) {
+//							n.terminate();
+//							--count;
+//							v = null;
+//						}
+//						if (v == null)
+//							unlinkNode(b, n);
+//					}
+//				}
+//				if (count != 0L)
+//					addCount(count);
+//				else
+//					break;
+//			}
+//		}
+	}
+
+	public V computeIfAbsent(K key, Function<? super K, ? extends V> mappingFunction) {
+		throw new UnsupportedOperationException();
+	}
+
+	public V computeIfPresent(K key, BiFunction<? super K, ? super V, ? extends V> remappingFunction) {
+		throw new UnsupportedOperationException();
+	}
+
+	public V compute(K key, BiFunction<? super K, ? super V, ? extends V> remappingFunction) {
+		throw new UnsupportedOperationException();
+	}
+
+	public V merge(K key, V value, BiFunction<? super V, ? super V, ? extends V> remappingFunction) {
+		throw new UnsupportedOperationException();
+	}
+
+	/* ---------------- View methods -------------- */
+
+	/*
+	 * Note: Lazy initialization works for views because view classes are
+	 * stateless/immutable so it doesn't matter wrt correctness if more than one is
+	 * created (which will only rarely happen). Even so, the following idiom
+	 * conservatively ensures that the method returns the one it created if it does
+	 * so, not one created by another racing thread.
+	 */
+
+	/**
+	 * Returns a {@link NavigableSet} view of the keys contained in this map.
+	 *
+	 * <p>
+	 * The set's iterator returns the keys in ascending order. The set's spliterator
+	 * additionally reports {@link Spliterator#CONCURRENT},
+	 * {@link Spliterator#NONNULL}, {@link Spliterator#SORTED} and
+	 * {@link Spliterator#ORDERED}, with an encounter order that is ascending key
+	 * order.
+	 *
+	 * <p>
+	 * The {@linkplain Spliterator#getComparator() spliterator's comparator} is
+	 * {@code null} if the {@linkplain #comparator() map's comparator} is
+	 * {@code null}. Otherwise, the spliterator's comparator is the same as or
+	 * imposes the same total ordering as the map's comparator.
+	 *
+	 * <p>
+	 * The set is backed by the map, so changes to the map are reflected in the set,
+	 * and vice-versa. The set supports element removal, which removes the
+	 * corresponding mapping from the map, via the {@code Iterator.remove},
+	 * {@code Set.remove}, {@code removeAll}, {@code retainAll}, and {@code clear}
+	 * operations. It does not support the {@code add} or {@code addAll} operations.
+	 *
+	 * <p>
+	 * The view's iterators and spliterators are
+	 * <a href="package-summary.html#Weakly"><i>weakly consistent</i></a>.
+	 *
+	 * <p>
+	 * This method is equivalent to method {@code navigableKeySet}.
+	 *
+	 * @return a navigable set view of the keys in this map
+	 */
+	public NavigableSet<K> keySet() {
+		return new KeySet<>(this);
+	}
+
+	public NavigableSet<K> navigableKeySet() {
+		return new KeySet<>(this);
+	}
+
+	/**
+	 * Returns a {@link Collection} view of the values contained in this map.
+	 * <p>
+	 * The collection's iterator returns the values in ascending order of the
+	 * corresponding keys. The collections's spliterator additionally reports
+	 * {@link Spliterator#CONCURRENT}, {@link Spliterator#NONNULL} and
+	 * {@link Spliterator#ORDERED}, with an encounter order that is ascending order
+	 * of the corresponding keys.
+	 *
+	 * <p>
+	 * The collection is backed by the map, so changes to the map are reflected in
+	 * the collection, and vice-versa. The collection supports element removal,
+	 * which removes the corresponding mapping from the map, via the
+	 * {@code Iterator.remove}, {@code Collection.remove}, {@code removeAll},
+	 * {@code retainAll} and {@code clear} operations. It does not support the
+	 * {@code add} or {@code addAll} operations.
+	 *
+	 * <p>
+	 * The view's iterators and spliterators are
+	 * <a href="package-summary.html#Weakly"><i>weakly consistent</i></a>.
+	 */
+	public Collection<V> values() {
+		return new Values<>(this);
+	}
+
+	/**
+	 * Returns a {@link Set} view of the mappings contained in this map.
+	 *
+	 * <p>
+	 * The set's iterator returns the entries in ascending key order. The set's
+	 * spliterator additionally reports {@link Spliterator#CONCURRENT},
+	 * {@link Spliterator#NONNULL}, {@link Spliterator#SORTED} and
+	 * {@link Spliterator#ORDERED}, with an encounter order that is ascending key
+	 * order.
+	 *
+	 * <p>
+	 * The set is backed by the map, so changes to the map are reflected in the set,
+	 * and vice-versa. The set supports element removal, which removes the
+	 * corresponding mapping from the map, via the {@code Iterator.remove},
+	 * {@code Set.remove}, {@code removeAll}, {@code retainAll} and {@code clear}
+	 * operations. It does not support the {@code add} or {@code addAll} operations.
+	 *
+	 * <p>
+	 * The view's iterators and spliterators are
+	 * <a href="package-summary.html#Weakly"><i>weakly consistent</i></a>.
+	 *
+	 * <p>
+	 * The {@code Map.Entry} elements traversed by the {@code iterator} or
+	 * {@code spliterator} do <em>not</em> support the {@code setValue} operation.
+	 *
+	 * @return a set view of the mappings contained in this map, sorted in ascending
+	 *         key order
+	 */
+	public Set<Map.Entry<K, V>> entrySet() {
+		return new EntrySet<K, V>(this);
+	}
+
+	public MultiversionNavigableMap<K, V> descendingMap() {
+		return descendingMap(NEWEST_VERSION);
+	}
+
+	private MultiversionNavigableMap<K, V> descendingMap(long version) {
+		return new SubMap<K, V>(this, null, false, null, false, true, version);
+	}
+
+	public NavigableSet<K> descendingKeySet() {
+		return descendingKeySet(NEWEST_VERSION);
+	}
+
+	private NavigableSet<K> descendingKeySet(long version) {
+		return descendingMap(version).navigableKeySet();
+	}
+
+	/* ---------------- AbstractMap Overrides -------------- */
+
+	/**
+	 * Compares the specified object with this map for equality. Returns
+	 * {@code true} if the given object is also a map and the two maps represent the
+	 * same mappings. More formally, two maps {@code m1} and {@code m2} represent
+	 * the same mappings if {@code m1.entrySet().equals(m2.entrySet())}. This
+	 * operation may return misleading results if either map is concurrently
+	 * modified during execution of this method.
+	 *
+	 * @param o object to be compared for equality with this map
+	 * @return {@code true} if the specified object is equal to this map
+	 */
+	public boolean equals(Object o) {
+		if (o == this)
+			return true;
+		if (!(o instanceof Map))
+			return false;
+		return false;
+//        Map<?,?> m = (Map<?,?>) o;
+//        try {
+//            Comparator<? super K> cmp = comparator;
+//            // See JDK-8223553 for Iterator type wildcard rationale
+//            Iterator<? extends Map.Entry<?,?>> it = m.entrySet().iterator();
+//            if (m instanceof SortedMap &&
+//                ((SortedMap<?,?>)m).comparator() == cmp) {
+//                Node<K,V> b, n;
+//                if ((b = baseHead()) != null) {
+//                    while ((n = b.next) != null) {
+//                        K k; V v;
+//                        if ((v = n.val) != null && (k = n.key) != null) {
+//                            if (!it.hasNext())
+//                                return false;
+//                            Map.Entry<?,?> e = it.next();
+//                            Object mk = e.getKey();
+//                            Object mv = e.getValue();
+//                            if (mk == null || mv == null)
+//                                return false;
+//                            try {
+//                                if (cpr(cmp, k, mk) != 0)
+//                                    return false;
+//                            } catch (ClassCastException cce) {
+//                                return false;
+//                            }
+//                            if (!mv.equals(v))
+//                                return false;
+//                        }
+//                        b = n;
+//                    }
+//                }
+//                return !it.hasNext();
+//            }
+//            else {
+//                while (it.hasNext()) {
+//                    V v;
+//                    Map.Entry<?,?> e = it.next();
+//                    Object mk = e.getKey();
+//                    Object mv = e.getValue();
+//                    if (mk == null || mv == null ||
+//                        (v = get(mk)) == null || !v.equals(mv))
+//                        return false;
+//                }
+//                Node<K,V> b, n;
+//                if ((b = baseHead()) != null) {
+//                    K k; V v; Object mv;
+//                    while ((n = b.next) != null) {
+//                        if ((v = n.val) != null && (k = n.key) != null &&
+//                            ((mv = m.get(k)) == null || !mv.equals(v)))
+//                            return false;
+//                        b = n;
+//                    }
+//                }
+//                return true;
+//            }
+//        } catch (ClassCastException | NullPointerException unused) {
+//            return false;
+//        }
+	}
+
+	/* ------ ConcurrentMap API methods ------ */
+
+	/**
+	 * {@inheritDoc}
+	 *
+	 * @return the previous value associated with the specified key, or {@code null}
+	 *         if there was no mapping for the key
+	 * @throws ClassCastException   if the specified key cannot be compared with the
+	 *                              keys currently in the map
+	 * @throws NullPointerException if the specified key or value is null
+	 */
+	public V putIfAbsent(K key, V value) {
+		// TODO this one
+		throw new UnsupportedOperationException();
+//        if (value == null)
+//            throw new NullPointerException();
+//        return doPut(key, value, true);
+	}
+
+	/**
+	 * {@inheritDoc}
+	 *
+	 * @throws ClassCastException   if the specified key cannot be compared with the
+	 *                              keys currently in the map
+	 * @throws NullPointerException if the specified key is null
+	 */
+	public boolean remove(Object key, Object value) {
+		// TODO this one
+		throw new UnsupportedOperationException();
+//        if (key == null)
+//            throw new NullPointerException();
+//        return value != null && doRemove(key, value) != null;
+	}
+
+	/**
+	 * {@inheritDoc}
+	 *
+	 * @throws ClassCastException   if the specified key cannot be compared with the
+	 *                              keys currently in the map
+	 * @throws NullPointerException if any of the arguments are null
+	 */
+	public boolean replace(K key, V oldValue, V newValue) {
+		// TODO can be done
+		throw new UnsupportedOperationException();
+//        if (key == null || oldValue == null || newValue == null)
+//            throw new NullPointerException();
+//        for (;;) {
+//            Node<K,V> n; V v;
+//            if ((n = findNode(key)) == null)
+//                return false;
+//            if ((v = n.val) != null) {
+//                if (!oldValue.equals(v))
+//                    return false;
+//                if (VAL.compareAndSet(n, v, newValue))
+//                    return true;
+//            }
+//        }
+	}
+
+	/**
+	 * {@inheritDoc}
+	 *
+	 * @return the previous value associated with the specified key, or {@code null}
+	 *         if there was no mapping for the key
+	 * @throws ClassCastException   if the specified key cannot be compared with the
+	 *                              keys currently in the map
+	 * @throws NullPointerException if the specified key or value is null
+	 */
+	public V replace(K key, V value) {
+		// TODO can be done
+		throw new UnsupportedOperationException();
+//        if (key == null || value == null)
+//            throw new NullPointerException();
+//        for (;;) {
+//            Node<K,V> n; V v;
+//            if ((n = findNode(key)) == null)
+//                return null;
+//            if ((v = n.val) != null && VAL.compareAndSet(n, v, value))
+//                return v;
+//        }
+	}
+
+	/* ------ SortedMap API methods ------ */
+
+	public Comparator<? super K> comparator() {
+		return comparator;
+	}
+
+	/**
+	 * @throws NoSuchElementException {@inheritDoc}
+	 */
+	public K firstKey() {
+		return firstKey(NEWEST_VERSION);
+	}
+
+	private K firstKey(long version) {
+		Node<K, V> n = findFirst(version);
+		if (n == null)
+			throw new NoSuchElementException();
+		return n.key;
+	}
+
+	/**
+	 * @throws NoSuchElementException {@inheritDoc}
+	 */
+	public K lastKey() {
+		return lastKey(NEWEST_VERSION);
+	}
+
+	public K lastKey(long version) {
+		Node<K, V> n = findLast(version);
+		if (n == null)
+			throw new NoSuchElementException();
+		return n.key;
+	}
+
+	/**
+	 * @throws ClassCastException       {@inheritDoc}
+	 * @throws NullPointerException     if {@code fromKey} or {@code toKey} is null
+	 * @throws IllegalArgumentException {@inheritDoc}
+	 */
+	public MultiversionNavigableMap<K, V> subMap(K fromKey, boolean fromInclusive, K toKey, boolean toInclusive) {
+		return subMap(fromKey, fromInclusive, toKey, toInclusive, NEWEST_VERSION);
+	}
+
+	private MultiversionNavigableMap<K, V> subMap(K fromKey, boolean fromInclusive, K toKey, boolean toInclusive,
+			long version) {
+		if (fromKey == null || toKey == null)
+			throw new NullPointerException();
+		return new SubMap<K, V>(this, fromKey, fromInclusive, toKey, toInclusive, false, version);
+	}
+
+	/**
+	 * @throws ClassCastException       {@inheritDoc}
+	 * @throws NullPointerException     if {@code toKey} is null
+	 * @throws IllegalArgumentException {@inheritDoc}
+	 */
+	public MultiversionNavigableMap<K, V> headMap(K toKey, boolean inclusive) {
+		return headMap(toKey, inclusive, NEWEST_VERSION);
+	}
+
+	private MultiversionNavigableMap<K, V> headMap(K toKey, boolean inclusive, long version) {
+		if (toKey == null)
+			throw new NullPointerException();
+		return new SubMap<K, V>(this, null, false, toKey, inclusive, false, version);
+	}
+
+	/**
+	 * @throws ClassCastException       {@inheritDoc}
+	 * @throws NullPointerException     if {@code fromKey} is null
+	 * @throws IllegalArgumentException {@inheritDoc}
+	 */
+	public MultiversionNavigableMap<K, V> tailMap(K fromKey, boolean inclusive) {
+		return tailMap(fromKey, inclusive, NEWEST_VERSION);
+	}
+
+	private MultiversionNavigableMap<K, V> tailMap(K fromKey, boolean inclusive, long version) {
+		if (fromKey == null)
+			throw new NullPointerException();
+		return new SubMap<K, V>(this, fromKey, inclusive, null, false, false, version);
+	}
+
+	/**
+	 * @throws ClassCastException       {@inheritDoc}
+	 * @throws NullPointerException     if {@code fromKey} or {@code toKey} is null
+	 * @throws IllegalArgumentException {@inheritDoc}
+	 */
+	public MultiversionNavigableMap<K, V> subMap(K fromKey, K toKey) {
+		return subMap(fromKey, true, toKey, false, NEWEST_VERSION);
+	}
+
+	private MultiversionNavigableMap<K, V> subMap(K fromKey, K toKey, long version) {
+		return subMap(fromKey, true, toKey, false, version);
+	}
+
+	/**
+	 * @throws ClassCastException       {@inheritDoc}
+	 * @throws NullPointerException     if {@code toKey} is null
+	 * @throws IllegalArgumentException {@inheritDoc}
+	 */
+	public MultiversionNavigableMap<K, V> headMap(K toKey) {
+		return headMap(toKey, false, NEWEST_VERSION);
+	}
+
+	private MultiversionNavigableMap<K, V> headMap(K toKey, long version) {
+		return headMap(toKey, false, version);
+	}
+
+	/**
+	 * @throws ClassCastException       {@inheritDoc}
+	 * @throws NullPointerException     if {@code fromKey} is null
+	 * @throws IllegalArgumentException {@inheritDoc}
+	 */
+	public MultiversionNavigableMap<K, V> tailMap(K fromKey) {
+		return tailMap(fromKey, NEWEST_VERSION);
+	}
+
+	private MultiversionNavigableMap<K, V> tailMap(K fromKey, long version) {
+		return tailMap(fromKey, true, version);
+	}
+
+	/* ---------------- Relational operations -------------- */
+
+	/**
+	 * Returns a key-value mapping associated with the greatest key strictly less
+	 * than the given key, or {@code null} if there is no such key. The returned
+	 * entry does <em>not</em> support the {@code Entry.setValue} method.
+	 *
+	 * @throws ClassCastException   {@inheritDoc}
+	 * @throws NullPointerException if the specified key is null
+	 */
+	public Map.Entry<K, V> lowerEntry(K key) {
+		return lowerEntry(key, NEWEST_VERSION);
+	}
+
+	private Map.Entry<K, V> lowerEntry(K key, long version) {
+		return findNearEntry(key, LT, comparator, version);
+	}
+
+	/**
+	 * @throws ClassCastException   {@inheritDoc}
+	 * @throws NullPointerException if the specified key is null
+	 */
+	public K lowerKey(K key) {
+		return lowerKey(key, NEWEST_VERSION);
+	}
+
+	private K lowerKey(K key, long version) {
+		Node<K, V> n = findNear(key, LT, comparator, version);
+		return (n == null) ? null : n.key;
+	}
+
+	/**
+	 * Returns a key-value mapping associated with the greatest key less than or
+	 * equal to the given key, or {@code null} if there is no such key. The returned
+	 * entry does <em>not</em> support the {@code Entry.setValue} method.
+	 *
+	 * @param key the key
+	 * @throws ClassCastException   {@inheritDoc}
+	 * @throws NullPointerException if the specified key is null
+	 */
+	public Map.Entry<K, V> floorEntry(K key) {
+		return floorEntry(key, NEWEST_VERSION);
+	}
+
+	private Map.Entry<K, V> floorEntry(K key, long version) {
+		return findNearEntry(key, LT | EQ, comparator, version);
+	}
+
+	/**
+	 * @param key the key
+	 * @throws ClassCastException   {@inheritDoc}
+	 * @throws NullPointerException if the specified key is null
+	 */
+	public K floorKey(K key) {
+		return floorKey(key, NEWEST_VERSION);
+	}
+
+	private K floorKey(K key, long version) {
+		Node<K, V> n = findNear(key, LT | EQ, comparator, version);
+		return (n == null) ? null : n.key;
+	}
+
+	/**
+	 * Returns a key-value mapping associated with the least key greater than or
+	 * equal to the given key, or {@code null} if there is no such entry. The
+	 * returned entry does <em>not</em> support the {@code Entry.setValue} method.
+	 *
+	 * @throws ClassCastException   {@inheritDoc}
+	 * @throws NullPointerException if the specified key is null
+	 */
+	public Map.Entry<K, V> ceilingEntry(K key) {
+		return ceilingEntry(key, NEWEST_VERSION);
+	}
+
+	private Map.Entry<K, V> ceilingEntry(K key, long version) {
+		return findNearEntry(key, GT | EQ, comparator, version);
+	}
+
+	/**
+	 * @throws ClassCastException   {@inheritDoc}
+	 * @throws NullPointerException if the specified key is null
+	 */
+	public K ceilingKey(K key) {
+		return ceilingKey(key, NEWEST_VERSION);
+	}
+
+	private K ceilingKey(K key, long version) {
+		Node<K, V> n = findNear(key, GT | EQ, comparator, version);
+		return (n == null) ? null : n.key;
+	}
+
+	/**
+	 * Returns a key-value mapping associated with the least key strictly greater
+	 * than the given key, or {@code null} if there is no such key. The returned
+	 * entry does <em>not</em> support the {@code Entry.setValue} method.
+	 *
+	 * @param key the key
+	 * @throws ClassCastException   {@inheritDoc}
+	 * @throws NullPointerException if the specified key is null
+	 */
+	public Map.Entry<K, V> higherEntry(K key) {
+		return higherEntry(key, NEWEST_VERSION);
+	}
+
+	private Map.Entry<K, V> higherEntry(K key, long version) {
+		return findNearEntry(key, GT, comparator, version);
+	}
+
+	/**
+	 * @param key the key
+	 * @throws ClassCastException   {@inheritDoc}
+	 * @throws NullPointerException if the specified key is null
+	 */
+	public K higherKey(K key) {
+		return higherKey(key, NEWEST_VERSION);
+	}
+
+	private K higherKey(K key, long version) {
+		Node<K, V> n = findNear(key, GT, comparator, version);
+		return (n == null) ? null : n.key;
+	}
+
+	/**
+	 * Returns a key-value mapping associated with the least key in this map, or
+	 * {@code null} if the map is empty. The returned entry does <em>not</em>
+	 * support the {@code Entry.setValue} method.
+	 */
+	public Map.Entry<K, V> firstEntry() {
+		return firstEntry(NEWEST_VERSION);
+	}
+
+	private Map.Entry<K, V> firstEntry(long version) {
+		return findFirstEntry(version);
+	}
+
+	/**
+	 * Returns a key-value mapping associated with the greatest key in this map, or
+	 * {@code null} if the map is empty. The returned entry does <em>not</em>
+	 * support the {@code Entry.setValue} method.
+	 */
+	public Map.Entry<K, V> lastEntry() {
+		return lastEntry(NEWEST_VERSION);
+	}
+
+	private Map.Entry<K, V> lastEntry(long version) {
+		return findLastEntry(version);
+	}
+
+	/**
+	 * Removes and returns a key-value mapping associated with the least key in this
+	 * map, or {@code null} if the map is empty. The returned entry does
+	 * <em>not</em> support the {@code Entry.setValue} method.
+	 */
+	public Map.Entry<K, V> pollFirstEntry() {
+		return pollFirstEntry(NEWEST_VERSION);
+	}
+
+	private Map.Entry<K, V> pollFirstEntry(long version) {
+		return doRemoveFirstEntry(version);
+	}
+
+	/**
+	 * Removes and returns a key-value mapping associated with the greatest key in
+	 * this map, or {@code null} if the map is empty. The returned entry does
+	 * <em>not</em> support the {@code Entry.setValue} method.
+	 */
+	public Map.Entry<K, V> pollLastEntry() {
+		return pollLastEntry(NEWEST_VERSION);
+	}
+
+	private Map.Entry<K, V> pollLastEntry(long version) {
+		return doRemoveLastEntry(version);
+	}
+	
+
+	
+	/* ---------------- Strings -------------- */
+	
+	@Override
+	public String toString() {
+		return toString((long)CURRENT_VERSION.getAcquire(this));
+	}
+	
+	private String toString(long version) {
+		StringBuilder builder = new StringBuilder();
+		builder.append("{");
+		
+		MultiversionNavigableMap<K, V> snapshot = snapshot(version);
+		boolean addedAnything = false;
+		for (var e : snapshot.entrySet()) {
+			builder.append(e.getKey().toString() + "=" + e.getValue().toString() + ", ");
+			addedAnything = true;
+		}
+		snapshot.close();
+		
+		if (addedAnything)
+			builder.replace(builder.length() - 2, builder.length(), "");
+		builder.append("}");
+		return builder.toString();
+	}
+
+	/* ---------------- Iterators -------------- */
+
+	/**
+	 * Base of iterator classes
+	 */
+	abstract class Iter<T> implements Iterator<T> {
+		/** the last node returned by next() */
+		Node<K, V> lastReturned;
+		/** the next node to return from next(); */
+		Node<K, V> next;
+		/** Cache of next value field to maintain weak consistency */
+		V nextValue;
+		long version;
+
+		/** Initializes ascending iterator for entire range. */
+		Iter(long version) {
+			this.version = version;
+			advance(baseHead());
+		}
+
+		public final boolean hasNext() {
+			return next != null;
+		}
+
+		/** Advances next to higher entry. */
+		final void advance(Node<K, V> b) {
+			Node<K, V> n = null;
+			V v = null;
+			if ((lastReturned = b) != null) {
+				// while ((n = b.next) != null && (v = n.val) == null)
+				while ((n = b.next) != null) {
+//					Revision<K, V> revision = n.getNewestRevision();
+//					if (revision != null && revision != Revision.TERMINATOR) {
+//						v = revision.value;
+//						break;
+//					}
+//					v = null;
+//					b = n;
+					v = getProperValue(n, version);
+					if (v != null)
+						break;
+					b = n;
+				}
+			}
+			nextValue = v;
+			next = n;
+		}
+
+		public final void remove() {
+			throw new UnsupportedOperationException();
+//			Node<K, V> n;
+//			K k;
+//			if ((n = lastReturned) == null || (k = n.key) == null)
+//				throw new IllegalStateException();
+//			// It would not be worth all of the overhead to directly
+//			// unlink from here. Using remove is fast enough.
+//			// ConcurrentSkipListMap.this.remove(k);
+//			MvSkipListMap.this.remove(k);
+//			lastReturned = null;
+		}
+	}
+
+	final class ValueIterator extends Iter<V> {
+		ValueIterator(MvSkipListMap<K, V> mvSkipListMap) {
+			mvSkipListMap.super(NEWEST_VERSION);
+		}
+
+		public V next() {
+			V v;
+			if ((v = nextValue) == null)
+				throw new NoSuchElementException();
+			advance(next);
+			return v;
+		}
+	}
+
+	final class KeyIterator extends Iter<K> {
+		KeyIterator(MvSkipListMap<K, V> mvSkipListMap) {
+			mvSkipListMap.super(NEWEST_VERSION);
+		}
+
+		public K next() {
+			Node<K, V> n;
+			if ((n = next) == null)
+				throw new NoSuchElementException();
+			K k = n.key;
+			advance(n);
+			return k;
+		}
+	}
+
+	final class EntryIterator extends Iter<Map.Entry<K, V>> {
+		EntryIterator(MvSkipListMap<K, V> mvSkipListMap, long version) {
+			mvSkipListMap.super(version);
+		}
+
+		public Map.Entry<K, V> next() {
+			Node<K, V> n;
+			if ((n = next) == null)
+				throw new NoSuchElementException();
+			K k = n.key;
+			V v = nextValue;
+			advance(n);
+			return new AbstractMap.SimpleImmutableEntry<K, V>(k, v);
+		}
+	}
+
+	/* ---------------- View Classes -------------- */
+
+	/*
+	 * View classes are static, delegating to a ConcurrentNavigableMap to allow use
+	 * by SubMaps, which outweighs the ugliness of needing type-tests for Iterator
+	 * methods.
+	 */
+
+	static final <E> List<E> toList(Collection<E> c) {
+		// Using size() here would be a pessimization.
+		ArrayList<E> list = new ArrayList<E>();
+		for (E e : c)
+			list.add(e);
+		return list;
+	}
+
+	static final class KeySet<K, V> extends AbstractSet<K> implements NavigableSet<K> {
+		final MultiversionNavigableMap<K, V> m;
+		SubMap<K, V> submap = null;
+
+		KeySet(MultiversionNavigableMap<K, V> map) {
+			if (map instanceof MvSkipListMap)
+				m = (MvSkipListMap<K, V>) map;
+			else {
+				submap = (SubMap<K, V>) map;
+				m = submap;
+			}
+		}
+
+		public int size() {
+			return m.size();
+		}
+
+		public boolean isEmpty() {
+			return m.isEmpty();
+		}
+
+		public boolean contains(Object o) {
+			return m.containsKey(o);
+		}
+
+		public boolean remove(Object o) {
+			throw new UnsupportedOperationException();
+			// return m.remove(o, version) != null;
+		}
+
+		public void clear() {
+			throw new UnsupportedOperationException();
+			// m.clear();
+		}
+
+		public K lower(K e) {
+			return m.lowerKey(e);
+		}
+
+		public K floor(K e) {
+			return m.floorKey(e);
+		}
+
+		public K ceiling(K e) {
+			return m.ceilingKey(e);
+		}
+
+		public K higher(K e) {
+			return m.higherKey(e);
+		}
+
+		public Comparator<? super K> comparator() {
+			return m.comparator();
+		}
+
+		public K first() {
+			return m.firstKey();
+		}
+
+		public K last() {
+			return m.lastKey();
+		}
+
+		public K pollFirst() {
+			Map.Entry<K, V> e = m.pollFirstEntry();
+			return (e == null) ? null : e.getKey();
+		}
+
+		public K pollLast() {
+			Map.Entry<K, V> e = m.pollLastEntry();
+			return (e == null) ? null : e.getKey();
+		}
+
+		public Iterator<K> iterator() {
+			if (m instanceof MvSkipListMap<?, ?>) {
+				MvSkipListMap<K, V> map = (MvSkipListMap<K, V>) m;
+				return map.new KeyIterator(map);
+			} else
+				return ((SubMap<K, V>) m).new SubMapKeyIterator();
+		}
+
+		public boolean equals(Object o) {
+			if (o == this)
+				return true;
+			if (!(o instanceof Set))
+				return false;
+			Collection<?> c = (Collection<?>) o;
+			try {
+				return containsAll(c) && c.containsAll(this);
+			} catch (ClassCastException | NullPointerException unused) {
+				return false;
+			}
+		}
+
+		public Object[] toArray() {
+			return toList(this).toArray();
+		}
+
+		public <T> T[] toArray(T[] a) {
+			return toList(this).toArray(a);
+		}
+
+		public Iterator<K> descendingIterator() {
+			return descendingSet().iterator();
+		}
+
+		public NavigableSet<K> subSet(K fromElement, boolean fromInclusive, K toElement, boolean toInclusive) {
+			return new KeySet<>(m.subMap(fromElement, fromInclusive, toElement, toInclusive));
+		}
+
+		public NavigableSet<K> headSet(K toElement, boolean inclusive) {
+			return new KeySet<>((MultiversionNavigableMap<K, V>) m.headMap(toElement, inclusive));
+		}
+
+		public NavigableSet<K> tailSet(K fromElement, boolean inclusive) {
+			return new KeySet<>((MultiversionNavigableMap<K, V>) m.tailMap(fromElement, inclusive));
+		}
+
+		public NavigableSet<K> subSet(K fromElement, K toElement) {
+			return subSet(fromElement, true, toElement, false);
+		}
+
+		public NavigableSet<K> headSet(K toElement) {
+			return headSet(toElement, false);
+		}
+
+		public NavigableSet<K> tailSet(K fromElement) {
+			return tailSet(fromElement, true);
+		}
+
+		public NavigableSet<K> descendingSet() {
+			return new KeySet<>((MultiversionNavigableMap<K, V>) m.descendingMap());
+		}
+
+		public Spliterator<K> spliterator() {
+			throw new UnsupportedOperationException();
+//            return (m instanceof MvSkipListMap<?,?>)
+//                ? ((MvSkipListMap<K,V>)m).keySpliterator()
+//                : ((SubMap<K,V>)m).new SubMapKeyIterator();
+		}
+	}
+
+	static final class Values<K, V> extends AbstractCollection<V> {
+		final MultiversionNavigableMap<K, V> m;
+
+		Values(MultiversionNavigableMap<K, V> map) {
+			m = map;
+		}
+
+		public Iterator<V> iterator() {
+			if (m instanceof MvSkipListMap) {
+				MvSkipListMap<K, V> map = (MvSkipListMap<K, V>) m;
+				return map.new ValueIterator(map);
+			} else
+				return ((SubMap<K, V>) m).new SubMapValueIterator();
+		}
+
+		public int size() {
+			return m.size();
+		}
+
+		public boolean isEmpty() {
+			return m.isEmpty();
+		}
+
+		public boolean contains(Object o) {
+			return m.containsValue(o);
+		}
+
+		public void clear() {
+			m.clear();
+		}
+
+		public Object[] toArray() {
+			return toList(this).toArray();
+		}
+
+		public <T> T[] toArray(T[] a) {
+			return toList(this).toArray(a);
+		}
+
+		public Spliterator<V> spliterator() {
+			throw new UnsupportedOperationException();
+//            return (m instanceof MvSkipListMap<?, ?>)
+//                ? ((MvSkipListMap<K,V>)m).valueSpliterator()
+//                : ((SubMap<K,V>)m).new SubMapValueIterator();
+		}
+
+		public boolean removeIf(Predicate<? super V> filter) {
+			throw new UnsupportedOperationException();
+//            if (filter == null) throw new NullPointerException();
+//            if (m instanceof ConcurrentSkipListMap)
+//                return ((ConcurrentSkipListMap<K,V>)m).removeValueIf(filter);
+//            // else use iterator
+//            Iterator<Map.Entry<K,V>> it =
+//                ((SubMap<K,V>)m).new SubMapEntryIterator();
+//            boolean removed = false;
+//            while (it.hasNext()) {
+//                Map.Entry<K,V> e = it.next();
+//                V v = e.getValue();
+//                if (filter.test(v) && m.remove(e.getKey(), v))
+//                    removed = true;
+//            }
+//            return removed;
+		}
+	}
+
+	static final class EntrySet<K, V> extends AbstractSet<Map.Entry<K, V>> {
+//		final MvSkipListMap<K, V> m;
+//		final SubMap<K, V> s;
+		final MvSkipListMap<K, V> m;
+		long version = NEWEST_VERSION;
+		SubMap<K, V> submap = null;
+
+		EntrySet(MultiversionNavigableMap<K, V> map) {
+			if (map instanceof MvSkipListMap)
+				m = (MvSkipListMap<K, V>) map;
+			else {
+				submap = (SubMap<K, V>) map;
+				m = submap.m;
+			}
+		}
+
+		public Iterator<Map.Entry<K, V>> iterator() {
+//			return (m instanceof MvSkipListMap) ? ((MvSkipListMap<K, V>) m).new EntryIterator(version)
+//					: ((SubMap<K, V>) m).new SubMapEntryIterator(version);
+			return submap != null ? submap.new SubMapEntryIterator() : m.new EntryIterator(m, version);
+
+//			return m != null ? ((MvSkipListMap<K, V>) m).new EntryIterator()
+//					: ((SubMap<K, V>) s).new SubMapEntryIterator();
+		}
+
+		public boolean contains(Object o) {
+			if (!(o instanceof Map.Entry))
+				return false;
+			Map.Entry<?, ?> e = (Map.Entry<?, ?>) o;
+			// V v = m.get(e.getKey());
+			V v = m.get(e.getKey(), version);
+			return v != null && v.equals(e.getValue());
+		}
+
+		public boolean remove(Object o) {
+			throw new UnsupportedOperationException();
+//			if (!(o instanceof Map.Entry))
+//				return false;
+//			Map.Entry<?, ?> e = (Map.Entry<?, ?>) o;
+//			return m.remove(e.getKey(), e.getValue());
+		}
+
+		public boolean isEmpty() {
+			return m.isEmpty(version);
+		}
+
+		public int size() {
+			return m.size(version);
+		}
+
+		public void clear() {
+			throw new UnsupportedOperationException();
+			// m.clear(version);
+		}
+
+		public boolean equals(Object o) {
+			if (o == this)
+				return true;
+			if (!(o instanceof Set))
+				return false;
+			Collection<?> c = (Collection<?>) o;
+			try {
+				return containsAll(c) && c.containsAll(this);
+			} catch (ClassCastException | NullPointerException unused) {
+				return false;
+			}
+		}
+
+//		public Object[] toArray() {
+//			return toList(this).toArray();
+//		}
+//
+//		public <T> T[] toArray(T[] a) {
+//			return toList(this).toArray(a);
+//		}
+//
+//		public Spliterator<Map.Entry<K, V>> spliterator() {
+//			return (m instanceof ConcurrentSkipListMap) ? ((ConcurrentSkipListMap<K, V>) m).entrySpliterator()
+//					: ((SubMap<K, V>) m).new SubMapEntryIterator();
+//		}
+
+//		public boolean removeIf(Predicate<? super Entry<K, V>> filter) {
+//			if (filter == null)
+//				throw new NullPointerException();
+//			if (m instanceof ConcurrentSkipListMap)
+//				return ((ConcurrentSkipListMap<K, V>) m).removeEntryIf(filter);
+//			// else use iterator
+//			Iterator<Map.Entry<K, V>> it = ((SubMap<K, V>) m).new SubMapEntryIterator();
+//			boolean removed = false;
+//			while (it.hasNext()) {
+//				Map.Entry<K, V> e = it.next();
+//				if (filter.test(e) && m.remove(e.getKey(), e.getValue()))
+//					removed = true;
+//			}
+//			return removed;
+//		}
+	}
+
+	/**
+	 * Submaps returned by {@link ConcurrentSkipListMap} submap operations represent
+	 * a subrange of mappings of their underlying maps. Instances of this class
+	 * support all methods of their underlying maps, differing in that mappings
+	 * outside their range are ignored, and attempts to add mappings outside their
+	 * ranges result in {@link IllegalArgumentException}. Instances of this class
+	 * are constructed only using the {@code subMap}, {@code headMap}, and
+	 * {@code tailMap} methods of their underlying maps.
+	 *
+	 * @serial include
+	 */
+	private static final class SubMap<K, V> implements MultiversionNavigableMap<K, V> {
+		/** Underlying map */
+		final MvSkipListMap<K, V> m;
+		/** lower bound key, or null if from start */
+		private final K lo;
+		/** upper bound key, or null if to end */
+		private final K hi;
+		/** inclusion flag for lo */
+		private final boolean loInclusive;
+		/** inclusion flag for hi */
+		private final boolean hiInclusive;
+		/** direction */
+		final boolean isDescending;
+
+		long version = NEWEST_VERSION;
+		SubMap<K, V> nextSnapshot = null;
+
+		// Lazily initialized view holders
+		private transient KeySet<K, V> keySetView;
+		private transient Values<K, V> valuesView;
+		private transient EntrySet<K, V> entrySetView;
+
+		/**
+		 * Creates a new submap, initializing all fields.
+		 */
+		SubMap(MvSkipListMap<K, V> map, K fromKey, boolean fromInclusive, K toKey, boolean toInclusive,
+				boolean isDescending) {
+			Comparator<? super K> cmp = map.comparator();
+			if (fromKey != null && toKey != null && cpr(cmp, fromKey, toKey) > 0)
+				throw new IllegalArgumentException("inconsistent range");
+			this.m = map;
+
+			this.lo = fromKey;
+			this.hi = toKey;
+			this.loInclusive = fromInclusive;
+			this.hiInclusive = toInclusive;
+			this.isDescending = isDescending;
+		}
+
+		SubMap(MvSkipListMap<K, V> map, K fromKey, boolean fromInclusive, K toKey, boolean toInclusive,
+				boolean isDescending, long version) {
+			this(map, fromKey, fromInclusive, toKey, toInclusive, isDescending);
+			this.version = version;
+			map.register(this); // TODO not great because leaking this out of constructor
+		}
+
+		private static final VarHandle VERSION;
+		static {
+			try {
+				MethodHandles.Lookup l = MethodHandles.lookup();
+				VERSION = l.findVarHandle(SubMap.class, "version", long.class);
+			} catch (ReflectiveOperationException e) {
+				throw new ExceptionInInitializerError(e);
+			}
+		}
+
+		void setVersion(long version) {
+			VERSION.setRelease(this, version);
+		}
+
+		long acquireVersion() {
+			return (long) VERSION.getAcquire(this);
+		}
+
+//		private V getProperValue(Node<K, V> node) {
+//			Revision<K, V> revision;
+//			if (version == -1)
+//				revision = node.getNewestRevision();
+//			else
+//				revision = node.getRevision(version, m, node.key);
+//
+//			if (revision == null || revision == Revision.TERMINATOR)
+//				return null;
+//			return revision.value;
+//		}
+
+		/* ---------------- Utilities -------------- */
+
+		boolean tooLow(Object key, Comparator<? super K> cmp) {
+			int c;
+			return (lo != null && ((c = cpr(cmp, key, lo)) < 0 || (c == 0 && !loInclusive)));
+		}
+
+		boolean tooHigh(Object key, Comparator<? super K> cmp) {
+			int c;
+			return (hi != null && ((c = cpr(cmp, key, hi)) > 0 || (c == 0 && !hiInclusive)));
+		}
+
+		boolean inBounds(Object key, Comparator<? super K> cmp) {
+			return !tooLow(key, cmp) && !tooHigh(key, cmp);
+		}
+
+		void checkKeyBounds(K key, Comparator<? super K> cmp) {
+			if (key == null)
+				throw new NullPointerException();
+			if (!inBounds(key, cmp))
+				throw new IllegalArgumentException("key out of range");
+		}
+
+		/**
+		 * Returns true if node key is less than upper bound of range.
+		 */
+		boolean isBeforeEnd(Node<K, V> n, Comparator<? super K> cmp) {
+			if (n == null)
+				return false;
+			if (hi == null)
+				return true;
+			K k = n.key;
+			if (k == null) // pass by markers and headers
+				return true;
+			int c = cpr(cmp, k, hi);
+			return c < 0 || (c == 0 && hiInclusive);
+		}
+
+		/**
+		 * Returns lowest node. This node might not be in range, so most usages need to
+		 * check bounds.
+		 */
+		Node<K, V> loNode(Comparator<? super K> cmp) {
+			if (lo == null)
+				return m.findFirst(version);
+			else if (loInclusive)
+				return m.findNear(lo, GT | EQ, cmp, version);
+			else
+				return m.findNear(lo, GT, cmp, version);
+		}
+
+		/**
+		 * Returns highest node. This node might not be in range, so most usages need to
+		 * check bounds.
+		 */
+		Node<K, V> hiNode(Comparator<? super K> cmp) {
+			if (hi == null)
+				return m.findLast(version);
+			else if (hiInclusive)
+				return m.findNear(hi, LT | EQ, cmp, version);
+			else
+				return m.findNear(hi, LT, cmp, version);
+		}
+
+		/**
+		 * Returns lowest absolute key (ignoring directionality).
+		 */
+		K lowestKey() {
+			Comparator<? super K> cmp = m.comparator;
+			Node<K, V> n = loNode(cmp);
+			if (isBeforeEnd(n, cmp))
+				return n.key;
+			else
+				throw new NoSuchElementException();
+		}
+
+		/**
+		 * Returns highest absolute key (ignoring directionality).
+		 */
+		K highestKey() {
+			Comparator<? super K> cmp = m.comparator;
+			Node<K, V> n = hiNode(cmp);
+			if (n != null) {
+				K last = n.key;
+				if (inBounds(last, cmp))
+					return last;
+			}
+			throw new NoSuchElementException();
+		}
+
+		Map.Entry<K, V> lowestEntry() {
+			Comparator<? super K> cmp = m.comparator;
+			for (;;) {
+				Node<K, V> n;
+				V v;
+				if ((n = loNode(cmp)) == null || !isBeforeEnd(n, cmp))
+					return null;
+				// else if ((v = n.val) != null)
+				else {
+					v = m.getProperValue(n, version);
+					if (v != null)
+						return new AbstractMap.SimpleImmutableEntry<K, V>(n.key, v);
+				}
+			}
+		}
+
+		Map.Entry<K, V> highestEntry() {
+			Comparator<? super K> cmp = m.comparator;
+			for (;;) {
+				Node<K, V> n;
+				V v;
+				if ((n = hiNode(cmp)) == null || !inBounds(n.key, cmp))
+					return null;
+				// else if ((v = n.val) != null)
+				else {
+					v = m.getProperValue(n, version);
+					if (v != null)
+						return new AbstractMap.SimpleImmutableEntry<K, V>(n.key, v);
+				}
+			}
+		}
+
+		Map.Entry<K, V> removeLowest() {
+			throw new UnsupportedOperationException();
+//			Comparator<? super K> cmp = m.comparator;
+//			for (;;) {
+//				Node<K, V> n;
+//				K k;
+//				V v;
+//				if ((n = loNode(cmp)) == null)
+//					return null;
+//				else if (!inBounds((k = n.key), cmp))
+//					return null;
+//				else if ((v = m.doRemove(k, null)) != null)
+//					return new AbstractMap.SimpleImmutableEntry<K, V>(k, v);
+//			}
+		}
+
+		Map.Entry<K, V> removeHighest() {
+			throw new UnsupportedOperationException();
+//			Comparator<? super K> cmp = m.comparator;
+//			for (;;) {
+//				Node<K, V> n;
+//				K k;
+//				V v;
+//				if ((n = hiNode(cmp)) == null)
+//					return null;
+//				else if (!inBounds((k = n.key), cmp))
+//					return null;
+//				else if ((v = m.doRemove(k, null)) != null)
+//					return new AbstractMap.SimpleImmutableEntry<K, V>(k, v);
+//			}
+		}
+
+		/**
+		 * Submap version of findNearEntry.
+		 */
+		Map.Entry<K, V> getNearEntry(K key, int rel) {
+			Comparator<? super K> cmp = m.comparator;
+			if (isDescending) { // adjust relation for direction
+				if ((rel & LT) == 0)
+					rel |= LT;
+				else
+					rel &= ~LT;
+			}
+			if (tooLow(key, cmp))
+				return ((rel & LT) != 0) ? null : lowestEntry();
+			if (tooHigh(key, cmp))
+				return ((rel & LT) != 0) ? highestEntry() : null;
+			AbstractMap.SimpleImmutableEntry<K, V> e = m.findNearEntry(key, rel, cmp, version);
+			if (e == null || !inBounds(e.getKey(), cmp))
+				return null;
+			else
+				return e;
+		}
+
+		// Almost the same as getNearEntry, except for keys
+		K getNearKey(K key, int rel) {
+			Comparator<? super K> cmp = m.comparator;
+			if (isDescending) { // adjust relation for direction
+				if ((rel & LT) == 0)
+					rel |= LT;
+				else
+					rel &= ~LT;
+			}
+			if (tooLow(key, cmp)) {
+				if ((rel & LT) == 0) {
+					Node<K, V> n = loNode(cmp);
+					if (isBeforeEnd(n, cmp))
+						return n.key;
+				}
+				return null;
+			}
+			if (tooHigh(key, cmp)) {
+				if ((rel & LT) != 0) {
+					Node<K, V> n = hiNode(cmp);
+					if (n != null) {
+						K last = n.key;
+						if (inBounds(last, cmp))
+							return last;
+					}
+				}
+				return null;
+			}
+			for (;;) {
+				Node<K, V> n = m.findNear(key, rel, cmp, version);
+				if (n == null || !inBounds(n.key, cmp))
+					return null;
+				if (m.getProperValue(n, version) != null)
+					return n.key;
+			}
+		}
+
+		/* ---------------- Map API methods -------------- */
+
+		public boolean containsKey(Object key) {
+			if (key == null)
+				throw new NullPointerException();
+			return inBounds(key, m.comparator) && m.containsKey(key, version);
+		}
+
+		public V get(Object key) {
+			if (key == null)
+				throw new NullPointerException();
+			// return (!inBounds(key, m.comparator)) ? null : m.get(key);
+			if (!inBounds(key, m.comparator))
+				return null;
+
+			return m.get(key, version);
+		}
+
+		public V put(K key, V value) {
+			throw new UnsupportedOperationException();
+//			checkKeyBounds(key, m.comparator);
+//			return m.put(key, value);
+		}
+
+		public V remove(Object key) {
+			throw new UnsupportedOperationException();
+//			return (!inBounds(key, m.comparator)) ? null : m.remove(key);
+		}
+
+		public int size() {
+			Comparator<? super K> cmp = m.comparator;
+			long count = 0;
+			for (Node<K, V> n = loNode(cmp); isBeforeEnd(n, cmp); n = n.next) {
+				// if (n.val != null)
+				if (m.getProperValue(n, version) != null)
+					++count;
+			}
+			return count >= Integer.MAX_VALUE ? Integer.MAX_VALUE : (int) count;
+		}
+
+		public boolean isEmpty() {
+			Comparator<? super K> cmp = m.comparator;
+			return !isBeforeEnd(loNode(cmp), cmp);
+		}
+
+		public boolean containsValue(Object value) {
+			if (value == null)
+				throw new NullPointerException();
+			Comparator<? super K> cmp = m.comparator;
+			for (Node<K, V> n = loNode(cmp); isBeforeEnd(n, cmp); n = n.next) {
+				// V v = n.val;
+				V v = m.getProperValue(n, version);
+				if (v != null && value.equals(v))
+					return true;
+			}
+			return false;
+		}
+
+		public void clear() {
+			throw new UnsupportedOperationException();
+//			Comparator<? super K> cmp = m.comparator;
+//			for (Node<K, V> n = loNode(cmp); isBeforeEnd(n, cmp); n = n.next) {
+//				if (n.val != null)
+//					m.remove(n.key);
+//			}
+		}
+
+		/* ---------------- ConcurrentMap API methods -------------- */
+
+		public V putIfAbsent(K key, V value) {
+			checkKeyBounds(key, m.comparator);
+			return m.putIfAbsent(key, value);
+		}
+
+		public boolean remove(Object key, Object value) {
+			return inBounds(key, m.comparator) && m.remove(key, value);
+		}
+
+		public boolean replace(K key, V oldValue, V newValue) {
+			checkKeyBounds(key, m.comparator);
+			return m.replace(key, oldValue, newValue);
+		}
+
+		public V replace(K key, V value) {
+			checkKeyBounds(key, m.comparator);
+			return m.replace(key, value);
+		}
+
+		/* ---------------- SortedMap API methods -------------- */
+
+		public Comparator<? super K> comparator() {
+			Comparator<? super K> cmp = m.comparator();
+			if (isDescending)
+				return Collections.reverseOrder(cmp);
+			else
+				return cmp;
+		}
+
+		/**
+		 * Utility to create submaps, where given bounds override unbounded(null) ones
+		 * and/or are checked against bounded ones.
+		 */
+		SubMap<K, V> newSubMap(K fromKey, boolean fromInclusive, K toKey, boolean toInclusive) {
+			Comparator<? super K> cmp = m.comparator;
+			if (isDescending) { // flip senses
+				K tk = fromKey;
+				fromKey = toKey;
+				toKey = tk;
+				boolean ti = fromInclusive;
+				fromInclusive = toInclusive;
+				toInclusive = ti;
+			}
+			if (lo != null) {
+				if (fromKey == null) {
+					fromKey = lo;
+					fromInclusive = loInclusive;
+				} else {
+					int c = cpr(cmp, fromKey, lo);
+					if (c < 0 || (c == 0 && !loInclusive && fromInclusive))
+						throw new IllegalArgumentException("key out of range");
+				}
+			}
+			if (hi != null) {
+				if (toKey == null) {
+					toKey = hi;
+					toInclusive = hiInclusive;
+				} else {
+					int c = cpr(cmp, toKey, hi);
+					if (c > 0 || (c == 0 && !hiInclusive && toInclusive))
+						throw new IllegalArgumentException("key out of range");
+				}
+			}
+			return new SubMap<K, V>(m, fromKey, fromInclusive, toKey, toInclusive, isDescending, version);
+		}
+
+		public SubMap<K, V> subMap(K fromKey, boolean fromInclusive, K toKey, boolean toInclusive) {
+			if (fromKey == null || toKey == null)
+				throw new NullPointerException();
+			return newSubMap(fromKey, fromInclusive, toKey, toInclusive);
+		}
+
+		public SubMap<K, V> headMap(K toKey, boolean inclusive) {
+			if (toKey == null)
+				throw new NullPointerException();
+			return newSubMap(null, false, toKey, inclusive);
+		}
+
+		public SubMap<K, V> tailMap(K fromKey, boolean inclusive) {
+			if (fromKey == null)
+				throw new NullPointerException();
+			return newSubMap(fromKey, inclusive, null, false);
+		}
+
+		public SubMap<K, V> subMap(K fromKey, K toKey) {
+			return subMap(fromKey, true, toKey, false);
+		}
+
+		public SubMap<K, V> headMap(K toKey) {
+			return headMap(toKey, false);
+		}
+
+		public SubMap<K, V> tailMap(K fromKey) {
+			return tailMap(fromKey, true);
+		}
+
+		public SubMap<K, V> descendingMap() {
+			return new SubMap<K, V>(m, lo, loInclusive, hi, hiInclusive, !isDescending, version);
+		}
+
+		/* ---------------- Relational methods -------------- */
+
+		public Map.Entry<K, V> ceilingEntry(K key) {
+			return getNearEntry(key, GT | EQ);
+		}
+
+		public K ceilingKey(K key) {
+			return getNearKey(key, GT | EQ);
+		}
+
+		public Map.Entry<K, V> lowerEntry(K key) {
+			return getNearEntry(key, LT);
+		}
+
+		public K lowerKey(K key) {
+			return getNearKey(key, LT);
+		}
+
+		public Map.Entry<K, V> floorEntry(K key) {
+			return getNearEntry(key, LT | EQ);
+		}
+
+		public K floorKey(K key) {
+			return getNearKey(key, LT | EQ);
+		}
+
+		public Map.Entry<K, V> higherEntry(K key) {
+			return getNearEntry(key, GT);
+		}
+
+		public K higherKey(K key) {
+			return getNearKey(key, GT);
+		}
+
+		public K firstKey() {
+			return isDescending ? highestKey() : lowestKey();
+		}
+
+		public K lastKey() {
+			return isDescending ? lowestKey() : highestKey();
+		}
+
+		public Map.Entry<K, V> firstEntry() {
+			return isDescending ? highestEntry() : lowestEntry();
+		}
+
+		public Map.Entry<K, V> lastEntry() {
+			return isDescending ? lowestEntry() : highestEntry();
+		}
+
+		public Map.Entry<K, V> pollFirstEntry() {
+			return isDescending ? removeHighest() : removeLowest();
+		}
+
+		public Map.Entry<K, V> pollLastEntry() {
+			return isDescending ? removeLowest() : removeHighest();
+		}
+
+		/* ---------------- Submap Views -------------- */
+
+		public NavigableSet<K> keySet() {
+			return new KeySet<>(this);
+		}
+
+		public NavigableSet<K> navigableKeySet() {
+			return new KeySet<>(this);
+		}
+
+		public Collection<V> values() {
+			return new Values<>(this);
+		}
+
+		public Set<Map.Entry<K, V>> entrySet() {
+			return new EntrySet<K, V>(this);
+		}
+
+		public NavigableSet<K> descendingKeySet() {
+			return descendingMap().navigableKeySet();
+		}
+
+		@Override
+		public String toString() {
+			if (m instanceof MvSkipListMap)
+				return m.toString(version);
+			return m.toString();
+		}
+		
+		/**
+		 * Variant of main Iter class to traverse through submaps. Also serves as
+		 * back-up Spliterator for views.
+		 */
+		abstract class SubMapIter<T> implements Iterator<T>, Spliterator<T> {
+			/** the last node returned by next() */
+			Node<K, V> lastReturned;
+			/** the next node to return from next(); */
+			Node<K, V> next;
+			/** Cache of next value field to maintain weak consistency */
+			V nextValue;
+
+			SubMapIter() {
+				VarHandle.acquireFence();
+				Comparator<? super K> cmp = m.comparator;
+				outer: for (;;) {
+					next = isDescending ? hiNode(cmp) : loNode(cmp);
+					if (next == null)
+						break;
+					while (true) {
+						if (next.key == null) {
+							next = next.next;
+							continue outer;
+						}
+						// V x = next.val;
+						V x = m.getProperValue(next, version);
+						if (x != null) {
+							if (!inBounds(next.key, cmp))
+								next = null;
+							else
+								nextValue = x;
+							break outer;
+						} else {
+							advance();
+						}
+					}
+				}
+			}
+
+			public final boolean hasNext() {
+				return next != null;
+			}
+
+			final void advance() {
+				if (next == null)
+					throw new NoSuchElementException();
+				lastReturned = next;
+				if (isDescending)
+					descend();
+				else
+					ascend();
+			}
+
+			private void ascend() {
+				Comparator<? super K> cmp = m.comparator;
+				for (;;) {
+					next = next.next;
+					if (next == null)
+						break;
+					if (next.key == null)
+						continue;
+
+					if (tooHigh(next.key, cmp)) {
+						next = null;
+						break;
+					}
+
+					V x = m.getProperValue(next, version);
+					if (x != null) {
+						nextValue = x;
+						break;
+					}
+				}
+			}
+
+			private void descend() {
+				Comparator<? super K> cmp = m.comparator;
+				for (;;) {
+					next = m.findNear(lastReturned.key, LT, cmp, version);
+					if (next == null)
+						break;
+					// V x = next.val;
+					V x = m.getProperValue(next, version);
+					if (x != null) {
+						if (tooLow(next.key, cmp))
+							next = null;
+						else
+							nextValue = x;
+						break;
+					}
+				}
+			}
+
+			public void remove() {
+				throw new UnsupportedOperationException();
+//				Node<K, V> l = lastReturned;
+//				if (l == null)
+//					throw new IllegalStateException();
+//				m.remove(l.key);
+//				lastReturned = null;
+			}
+
+			public Spliterator<T> trySplit() {
+				return null;
+			}
+
+			public boolean tryAdvance(Consumer<? super T> action) {
+				if (hasNext()) {
+					action.accept(next());
+					return true;
+				}
+				return false;
+			}
+
+			public void forEachRemaining(Consumer<? super T> action) {
+				while (hasNext())
+					action.accept(next());
+			}
+
+			public long estimateSize() {
+				return Long.MAX_VALUE;
+			}
+
+		}
+
+		final class SubMapValueIterator extends SubMapIter<V> {
+			public V next() {
+				V v = nextValue;
+				advance();
+				return v;
+			}
+
+			public int characteristics() {
+				return 0;
+			}
+		}
+
+		final class SubMapKeyIterator extends SubMapIter<K> {
+			public K next() {
+				Node<K, V> n = next;
+				advance();
+				return n.key;
+			}
+
+			public int characteristics() {
+				return Spliterator.DISTINCT | Spliterator.ORDERED | Spliterator.SORTED;
+			}
+
+			public final Comparator<? super K> getComparator() {
+				return SubMap.this.comparator();
+			}
+		}
+
+		final class SubMapEntryIterator extends SubMapIter<Map.Entry<K, V>> {
+			public Map.Entry<K, V> next() {
+				Node<K, V> n = next;
+				V v = nextValue;
+				advance();
+				return new AbstractMap.SimpleImmutableEntry<K, V>(n.key, v);
+			}
+
+			public int characteristics() {
+				return Spliterator.DISTINCT;
+			}
+		}
+
+		@Override
+		public void putAll(Map<? extends K, ? extends V> m) {
+			throw new UnsupportedOperationException();
+		}
+		
+		/* ---------------- Snapshots -------------- */
+
+		@Override
+		public long getSnapshotVersion() {
+			return acquireVersion();
+		}
+
+		@Override
+		public long getCurrentVersion() {
+			return m.getCurrentVersion();
+		}
+
+		@Override
+		public MultiversionNavigableMap<K, V> snapshot(long version) {
+			return new SubMap<K, V>(m, lo, loInclusive, hi, hiInclusive, isDescending, version);
+		}
+
+		@Override
+		public MultiversionNavigableMap<K, V> snapshot() {
+			return snapshot(getCurrentVersion());
+		}
+<<<<<<< HEAD
+
+		@Override
+		public void close() {
+			if (version != NEWEST_VERSION)
+				m.unregister(this);
+=======
+		
+		public void close() {
+			if (version == NEWEST_VERSION)
+				return;
+			// TODO
+>>>>>>> d750361404f4d795bb42e235e9e45d6026a0a630
+		}
+	}
+
+//	// default Map method overrides
+//
+//    public void forEach(BiConsumer<? super K, ? super V> action) {
+//        if (action == null) throw new NullPointerException();
+//        Node<K,V> b, n; V v;
+//        if ((b = baseHead()) != null) {
+//            while ((n = b.next) != null) {
+//                if ((v = n.val) != null)
+//                    action.accept(n.key, v);
+//                b = n;
+//            }
+//        }
+//    }
+//
+//    public void replaceAll(BiFunction<? super K, ? super V, ? extends V> function) {
+//        if (function == null) throw new NullPointerException();
+//        Node<K,V> b, n; V v;
+//        if ((b = baseHead()) != null) {
+//            while ((n = b.next) != null) {
+//                while ((v = n.val) != null) {
+//                    V r = function.apply(n.key, v);
+//                    if (r == null) throw new NullPointerException();
+//                    if (VAL.compareAndSet(n, v, r))
+//                        break;
+//                }
+//                b = n;
+//            }
+//        }
+//    }
+//
+//    /**
+//     * Helper method for EntrySet.removeIf.
+//     */
+//    boolean removeEntryIf(Predicate<? super Entry<K,V>> function) {
+//        if (function == null) throw new NullPointerException();
+//        boolean removed = false;
+//        Node<K,V> b, n; V v;
+//        if ((b = baseHead()) != null) {
+//            while ((n = b.next) != null) {
+//                if ((v = n.val) != null) {
+//                    K k = n.key;
+//                    Map.Entry<K,V> e = new AbstractMap.SimpleImmutableEntry<>(k, v);
+//                    if (function.test(e) && remove(k, v))
+//                        removed = true;
+//                }
+//                b = n;
+//            }
+//        }
+//        return removed;
+//    }
+//
+//    /**
+//     * Helper method for Values.removeIf.
+//     */
+//    boolean removeValueIf(Predicate<? super V> function) {
+//        if (function == null) throw new NullPointerException();
+//        boolean removed = false;
+//        Node<K,V> b, n; V v;
+//        if ((b = baseHead()) != null) {
+//            while ((n = b.next) != null) {
+//                if ((v = n.val) != null && function.test(v) && remove(n.key, v))
+//                    removed = true;
+//                b = n;
+//            }
+//        }
+//        return removed;
+//    }
+//
+//    /**
+//     * Base class providing common structure for Spliterators.
+//     * (Although not all that much common functionality; as usual for
+//     * view classes, details annoyingly vary in key, value, and entry
+//     * subclasses in ways that are not worth abstracting out for
+//     * internal classes.)
+//     *
+//     * The basic split strategy is to recursively descend from top
+//     * level, row by row, descending to next row when either split
+//     * off, or the end of row is encountered. Control of the number of
+//     * splits relies on some statistical estimation: The expected
+//     * remaining number of elements of a skip list when advancing
+//     * either across or down decreases by about 25%.
+//     */
+//    abstract static class CSLMSpliterator<K,V> {
+//        final Comparator<? super K> comparator;
+//        final K fence;     // exclusive upper bound for keys, or null if to end
+//        Index<K,V> row;    // the level to split out
+//        Node<K,V> current; // current traversal node; initialize at origin
+//        long est;          // size estimate
+//        CSLMSpliterator(Comparator<? super K> comparator, Index<K,V> row,
+//                        Node<K,V> origin, K fence, long est) {
+//            this.comparator = comparator; this.row = row;
+//            this.current = origin; this.fence = fence; this.est = est;
+//        }
+//
+//        public final long estimateSize() { return est; }
+//    }
+//
+//    static final class KeySpliterator<K,V> extends CSLMSpliterator<K,V>
+//        implements Spliterator<K> {
+//        KeySpliterator(Comparator<? super K> comparator, Index<K,V> row,
+//                       Node<K,V> origin, K fence, long est) {
+//            super(comparator, row, origin, fence, est);
+//        }
+//
+//        public KeySpliterator<K,V> trySplit() {
+//            Node<K,V> e; K ek;
+//            Comparator<? super K> cmp = comparator;
+//            K f = fence;
+//            if ((e = current) != null && (ek = e.key) != null) {
+//                for (Index<K,V> q = row; q != null; q = row = q.down) {
+//                    Index<K,V> s; Node<K,V> b, n; K sk;
+//                    if ((s = q.right) != null && (b = s.node) != null &&
+//                        (n = b.next) != null && n.val != null &&
+//                        (sk = n.key) != null && cpr(cmp, sk, ek) > 0 &&
+//                        (f == null || cpr(cmp, sk, f) < 0)) {
+//                        current = n;
+//                        Index<K,V> r = q.down;
+//                        row = (s.right != null) ? s : s.down;
+//                        est -= est >>> 2;
+//                        return new KeySpliterator<K,V>(cmp, r, e, sk, est);
+//                    }
+//                }
+//            }
+//            return null;
+//        }
+//
+//        public void forEachRemaining(Consumer<? super K> action) {
+//            if (action == null) throw new NullPointerException();
+//            Comparator<? super K> cmp = comparator;
+//            K f = fence;
+//            Node<K,V> e = current;
+//            current = null;
+//            for (; e != null; e = e.next) {
+//                K k;
+//                if ((k = e.key) != null && f != null && cpr(cmp, f, k) <= 0)
+//                    break;
+//                if (e.val != null)
+//                    action.accept(k);
+//            }
+//        }
+//
+//        public boolean tryAdvance(Consumer<? super K> action) {
+//            if (action == null) throw new NullPointerException();
+//            Comparator<? super K> cmp = comparator;
+//            K f = fence;
+//            Node<K,V> e = current;
+//            for (; e != null; e = e.next) {
+//                K k;
+//                if ((k = e.key) != null && f != null && cpr(cmp, f, k) <= 0) {
+//                    e = null;
+//                    break;
+//                }
+//                if (e.val != null) {
+//                    current = e.next;
+//                    action.accept(k);
+//                    return true;
+//                }
+//            }
+//            current = e;
+//            return false;
+//        }
+//
+//        public int characteristics() {
+//            return Spliterator.DISTINCT | Spliterator.SORTED |
+//                Spliterator.ORDERED | Spliterator.CONCURRENT |
+//                Spliterator.NONNULL;
+//        }
+//
+//        public final Comparator<? super K> getComparator() {
+//            return comparator;
+//        }
+//    }
+//    // factory method for KeySpliterator
+//    final KeySpliterator<K,V> keySpliterator() {
+//        Index<K,V> h; Node<K,V> n; long est;
+//        VarHandle.acquireFence();
+//        if ((h = head) == null) {
+//            n = null;
+//            est = 0L;
+//        }
+//        else {
+//            n = h.node;
+//            est = getAdderCount();
+//        }
+//        return new KeySpliterator<K,V>(comparator, h, n, null, est);
+//    }
+//
+//    static final class ValueSpliterator<K,V> extends CSLMSpliterator<K,V>
+//        implements Spliterator<V> {
+//        ValueSpliterator(Comparator<? super K> comparator, Index<K,V> row,
+//                       Node<K,V> origin, K fence, long est) {
+//            super(comparator, row, origin, fence, est);
+//        }
+//
+//        public ValueSpliterator<K,V> trySplit() {
+//            Node<K,V> e; K ek;
+//            Comparator<? super K> cmp = comparator;
+//            K f = fence;
+//            if ((e = current) != null && (ek = e.key) != null) {
+//                for (Index<K,V> q = row; q != null; q = row = q.down) {
+//                    Index<K,V> s; Node<K,V> b, n; K sk;
+//                    if ((s = q.right) != null && (b = s.node) != null &&
+//                        (n = b.next) != null && n.val != null &&
+//                        (sk = n.key) != null && cpr(cmp, sk, ek) > 0 &&
+//                        (f == null || cpr(cmp, sk, f) < 0)) {
+//                        current = n;
+//                        Index<K,V> r = q.down;
+//                        row = (s.right != null) ? s : s.down;
+//                        est -= est >>> 2;
+//                        return new ValueSpliterator<K,V>(cmp, r, e, sk, est);
+//                    }
+//                }
+//            }
+//            return null;
+//        }
+//
+//        public void forEachRemaining(Consumer<? super V> action) {
+//            if (action == null) throw new NullPointerException();
+//            Comparator<? super K> cmp = comparator;
+//            K f = fence;
+//            Node<K,V> e = current;
+//            current = null;
+//            for (; e != null; e = e.next) {
+//                K k; V v;
+//                if ((k = e.key) != null && f != null && cpr(cmp, f, k) <= 0)
+//                    break;
+//                if ((v = e.val) != null)
+//                    action.accept(v);
+//            }
+//        }
+//
+//        public boolean tryAdvance(Consumer<? super V> action) {
+//            if (action == null) throw new NullPointerException();
+//            Comparator<? super K> cmp = comparator;
+//            K f = fence;
+//            Node<K,V> e = current;
+//            for (; e != null; e = e.next) {
+//                K k; V v;
+//                if ((k = e.key) != null && f != null && cpr(cmp, f, k) <= 0) {
+//                    e = null;
+//                    break;
+//                }
+//                if ((v = e.val) != null) {
+//                    current = e.next;
+//                    action.accept(v);
+//                    return true;
+//                }
+//            }
+//            current = e;
+//            return false;
+//        }
+//
+//        public int characteristics() {
+//            return Spliterator.CONCURRENT | Spliterator.ORDERED |
+//                Spliterator.NONNULL;
+//        }
+//    }
+//
+//    // Almost the same as keySpliterator()
+//    final ValueSpliterator<K,V> valueSpliterator() {
+//        Index<K,V> h; Node<K,V> n; long est;
+//        VarHandle.acquireFence();
+//        if ((h = head) == null) {
+//            n = null;
+//            est = 0L;
+//        }
+//        else {
+//            n = h.node;
+//            est = getAdderCount();
+//        }
+//        return new ValueSpliterator<K,V>(comparator, h, n, null, est);
+//    }
+//
+//    static final class EntrySpliterator<K,V> extends CSLMSpliterator<K,V>
+//        implements Spliterator<Map.Entry<K,V>> {
+//        EntrySpliterator(Comparator<? super K> comparator, Index<K,V> row,
+//                         Node<K,V> origin, K fence, long est) {
+//            super(comparator, row, origin, fence, est);
+//        }
+//
+//        public EntrySpliterator<K,V> trySplit() {
+//            Node<K,V> e; K ek;
+//            Comparator<? super K> cmp = comparator;
+//            K f = fence;
+//            if ((e = current) != null && (ek = e.key) != null) {
+//                for (Index<K,V> q = row; q != null; q = row = q.down) {
+//                    Index<K,V> s; Node<K,V> b, n; K sk;
+//                    if ((s = q.right) != null && (b = s.node) != null &&
+//                        (n = b.next) != null && n.val != null &&
+//                        (sk = n.key) != null && cpr(cmp, sk, ek) > 0 &&
+//                        (f == null || cpr(cmp, sk, f) < 0)) {
+//                        current = n;
+//                        Index<K,V> r = q.down;
+//                        row = (s.right != null) ? s : s.down;
+//                        est -= est >>> 2;
+//                        return new EntrySpliterator<K,V>(cmp, r, e, sk, est);
+//                    }
+//                }
+//            }
+//            return null;
+//        }
+//
+//        public void forEachRemaining(Consumer<? super Map.Entry<K,V>> action) {
+//            if (action == null) throw new NullPointerException();
+//            Comparator<? super K> cmp = comparator;
+//            K f = fence;
+//            Node<K,V> e = current;
+//            current = null;
+//            for (; e != null; e = e.next) {
+//                K k; V v;
+//                if ((k = e.key) != null && f != null && cpr(cmp, f, k) <= 0)
+//                    break;
+//                if ((v = e.val) != null) {
+//                    action.accept
+//                        (new AbstractMap.SimpleImmutableEntry<K,V>(k, v));
+//                }
+//            }
+//        }
+//
+//        public boolean tryAdvance(Consumer<? super Map.Entry<K,V>> action) {
+//            if (action == null) throw new NullPointerException();
+//            Comparator<? super K> cmp = comparator;
+//            K f = fence;
+//            Node<K,V> e = current;
+//            for (; e != null; e = e.next) {
+//                K k; V v;
+//                if ((k = e.key) != null && f != null && cpr(cmp, f, k) <= 0) {
+//                    e = null;
+//                    break;
+//                }
+//                if ((v = e.val) != null) {
+//                    current = e.next;
+//                    action.accept
+//                        (new AbstractMap.SimpleImmutableEntry<K,V>(k, v));
+//                    return true;
+//                }
+//            }
+//            current = e;
+//            return false;
+//        }
+//
+//        public int characteristics() {
+//            return Spliterator.DISTINCT | Spliterator.SORTED |
+//                Spliterator.ORDERED | Spliterator.CONCURRENT |
+//                Spliterator.NONNULL;
+//        }
+//
+//        public final Comparator<Map.Entry<K,V>> getComparator() {
+//            // Adapt or create a key-based comparator
+//            if (comparator != null) {
+//                return Map.Entry.comparingByKey(comparator);
+//            }
+//            else {
+//                return (Comparator<Map.Entry<K,V>> & Serializable) (e1, e2) -> {
+//                    @SuppressWarnings("unchecked")
+//                    Comparable<? super K> k1 = (Comparable<? super K>) e1.getKey();
+//                    return k1.compareTo(e2.getKey());
+//                };
+//            }
+//        }
+//    }
+//
+//    // Almost the same as keySpliterator()
+//    final EntrySpliterator<K,V> entrySpliterator() {
+//        Index<K,V> h; Node<K,V> n; long est;
+//        VarHandle.acquireFence();
+//        if ((h = head) == null) {
+//            n = null;
+//            est = 0L;
+//        }
+//        else {
+//            n = h.node;
+//            est = getAdderCount();
+//        }
+//        return new EntrySpliterator<K,V>(comparator, h, n, null, est);
+//    } 
+
+	// VarHandle mechanics
+	private static final VarHandle HEAD;
+	private static final VarHandle NEXT;
+	private static final VarHandle RIGHT;
+	private static final VarHandle CURRENT_VERSION;
+	private static final VarHandle SNAPSHOTS;
+	static {
+		try {
+			MethodHandles.Lookup l = MethodHandles.lookup();
+			HEAD = l.findVarHandle(MvSkipListMap.class, "head", Index.class);
+			NEXT = l.findVarHandle(Node.class, "next", Node.class);
+			RIGHT = l.findVarHandle(Index.class, "right", Index.class);
+			CURRENT_VERSION = l.findVarHandle(MvSkipListMap.class, "currentVersion", long.class);
+			SNAPSHOTS = l.findVarHandle(SubMap.class, "snapshots", SubMap.class);
+		} catch (ReflectiveOperationException e) {
+			throw new ExceptionInInitializerError(e);
+		}
+	}
+	
+	
+	/* ---------------- Snapshots -------------- */
+	
+	@Override
+	public long getSnapshotVersion() {
+		return NEWEST_VERSION;
+	}
+
+	@Override
+	public long getCurrentVersion() {
+		return (long) CURRENT_VERSION.getAcquire(this);
+	}
+
+	@Override
+	public MultiversionNavigableMap<K, V> snapshot(long version) {
+		return new SubMap<K, V>(this, null, false, null, false, false, version);
+	}
+
+	@Override
+	public MultiversionNavigableMap<K, V> snapshot() {
+		return snapshot(getCurrentVersion());
+	}
+<<<<<<< HEAD
+
+	@Override
+	public void close() {
+		throw new UnsupportedOperationException("Cannot close the main map object");
+	}
+	
+	/* ---------------- GC -------------- */
+	
+	void register(SubMap<K, V> snapshot) {
+	    while (true) {
+	    	var expected = (SubMap<K, V>) SNAPSHOTS.getAcquire(this);
+		    snapshot.nextSnapshot = expected;
+		    if (SNAPSHOTS.compareAndSet(this, expected, snapshot))
+		    	break;
+	    }
+	    updateSnapshot(snapshot);
+	}
+	
+	private void updateSnapshot(SubMap<K, V> snapshot) {
+	    long myVersion = (long) CURRENT_VERSION.getAcquire(this);
+	    snapshot.setVersion(myVersion);
+
+	}
+
+	void unregister(SubMap<K, V> snapshot) {
+		// TODO
+		// CAS snapshot out!
+	}
+	
+	@SuppressWarnings("resource")
+	private long computeMinSnapshotVersion(long upperBound) {
+		long curMin = upperBound;
+		SubMap<K, V> current = (SubMap<K, V>) SNAPSHOTS.getAcquire(this);
+		while (current != null) {
+			curMin = Long.min(curMin, current.acquireVersion());
+			current = (SubMap<K, V>) SNAPSHOTS.getAcquire(this);
+		}
+		return curMin;
+	}
+	
+	private long getGcNum() {
+	    return computeMinSnapshotVersion((long) CURRENT_VERSION.getAcquire(this));
+	}
+
+	private long getGcNum(long upperBound) {
+	    return computeMinSnapshotVersion(upperBound);
+	}
+
+=======
+	
+	public void close() {
+	}
+>>>>>>> d750361404f4d795bb42e235e9e45d6026a0a630
+}
